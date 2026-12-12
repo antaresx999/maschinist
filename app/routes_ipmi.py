@@ -69,6 +69,7 @@ def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
         "entry": entry, "groups": groups, "events": events, "known": known, "metric": metric, "span": span,
         "ranges": list(metrics.RANGES), "chart": chart, "n_points": len(points), "number": number, "limits": limits,
         "can_write": user["rights"]["ipmi"] >= modules.WRITE, "dangerous": DANGEROUS, "boot_devices": ipmi.BOOT,
+        "policies": ipmi.POLICIES,
         "UNITS": UNITS, "POWER": POWER, "unit": UNITS.get(sensor["unit"], sensor["unit"]) if sensor else ("W" if metric == POWER else "")})
 
 
@@ -106,8 +107,9 @@ def _writer(request, system_id):
     return user, entry
 
 
-def _do(request, user, entry, what, kind, detail, **params):
-    """Schickt den Eingriff an den BMC, hält ihn im Protokoll fest und gibt (gelungen, Antwort oder Grund) zurück."""
+def _do(request, user, entry, what, kind, detail, refresh=False, **params):
+    """Schickt den Eingriff an den BMC, hält ihn im Protokoll fest und gibt (gelungen, Antwort oder Grund) zurück.
+    ``refresh``: danach auch die Einstellungen und Ereignisse neu lesen, nicht nur den Stand."""
     try:
         said, ok = bmc.act(entry["id"], kind, **params), True
     except bmc.NotPossible:
@@ -118,12 +120,12 @@ def _do(request, user, entry, what, kind, detail, **params):
         audit.record(conn, what, who=user, system={"id": entry["id"], "name": entry["name"]}, ok=ok, ip=client_ip(request),
                      detail=detail if ok else "{}: {}".format(detail, said))
     if ok:
-        bmc.poll(entry["id"])       # gleich nachsehen; was der Server daraus macht, zeigt sich oft erst später
+        bmc.poll(entry["id"], force=refresh)       # gleich nachsehen; was der Server daraus macht, zeigt sich oft erst später
     return ok, said
 
 
-def _back(system_id):
-    return RedirectResponse("/ipmi/{}#schalten".format(system_id), status_code=303)
+def _back(system_id, anchor="schalten"):
+    return RedirectResponse("/ipmi/{}#{}".format(system_id, anchor), status_code=303)
 
 
 @router.get("/{system_id}/schalten")
@@ -178,6 +180,46 @@ def identify_do(request: Request, system_id: int, an: str = Form(""), csrf: str 
     else:
         flash(request, "ipmi.act_failed", "error", reason=said)
     return _back(system_id)
+
+
+@router.post("/{system_id}/luefter")
+def fan_do(request: Request, system_id: int, modus: str = Form(""), csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    if modus not in (entry["settings"].get("fan_modes") or []):
+        raise HTTPException(400, "error.400")
+    ok, said = _do(request, user, entry, "bmc_fan", "fan", modus, refresh=True, mode=modus)
+    if ok:
+        flash(request, "ipmi.fan_done", mode=tr(request, "ipmi.fan_" + modus))
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id, "einstellen")
+
+
+@router.post("/{system_id}/stromausfall")
+def policy_do(request: Request, system_id: int, verhalten: str = Form(""), csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    if verhalten not in ipmi.POLICIES:
+        raise HTTPException(400, "error.400")
+    ok, said = _do(request, user, entry, "bmc_policy", "policy", verhalten, policy=verhalten)
+    if ok:
+        flash(request, "ipmi.policy_done", policy=tr(request, "ipmi.policy_" + verhalten.replace("-", "_")))
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id, "einstellen")
+
+
+@router.post("/{system_id}/ereignisse-leeren")
+def events_clear_do(request: Request, system_id: int, csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    ok, said = _do(request, user, entry, "bmc_sel_clear", "sel_clear", "", refresh=True)
+    if ok:
+        flash(request, "ipmi.events_cleared")
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id, "ereignisse")
 
 
 @router.post("/{system_id}/gehaeuse")

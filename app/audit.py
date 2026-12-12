@@ -12,7 +12,7 @@ ACTIONS = [
     "group_created", "group_saved", "group_deleted",
     "system_created", "system_saved", "system_deleted",
     "access_saved", "access_deleted",
-    "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm",
+    "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm", "bmc_fan", "bmc_policy", "bmc_sel_clear",
     "backup_settings", "backup_host", "backup_init", "backup_run", "backup_secret", "backup_restore",
 ]
 PAGE = 100

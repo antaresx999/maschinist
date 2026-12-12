@@ -269,6 +269,7 @@ def inventory(access, secret):
         found["fru"] = parse_pairs(run(access, secret, ["fru", "print", "0"]))
     except IpmiError:
         pass
+    found["settings"] = settings(access, secret, found["bmc"])
     return found
 
 
@@ -299,6 +300,69 @@ def identify(access, secret, on):
     """Schaltet die Lampe zum Auffinden des Servers ein (für vier Minuten, länger kennt IPMI einheitlich nicht) oder aus.
     Ob sie leuchtet oder blinkt, legt der Hersteller fest."""
     return run(access, secret, ["chassis", "identify", "240" if on else "0"]).strip()
+
+
+# --------------------------------------------------------------------------- #
+# Einstellungen des BMC
+# --------------------------------------------------------------------------- #
+
+POLICIES = ("always-on", "previous", "always-off")     # nach einem Stromausfall: einschalten, wie vorher, aus bleiben
+FAN_MODES = ("standard", "full", "optimal", "heavyio")  # Betriebsarten der Lüfter bei Supermicro
+_FAN_CODES = {"standard": 0, "full": 1, "optimal": 2, "heavyio": 4}
+SUPERMICRO = "10876"                                    # Kennzahl des Herstellers in «mc info»
+
+
+def is_supermicro(bmc_info):
+    return str((bmc_info or {}).get("Manufacturer ID") or "").startswith(SUPERMICRO)
+
+
+def set_policy(access, secret, policy):
+    """Legt fest, was der Server tut, wenn der Strom nach einem Ausfall wiederkommt."""
+    if policy not in POLICIES:
+        raise IpmiError("Dieses Verhalten gibt es nicht.")
+    return run(access, secret, ["chassis", "policy", policy]).strip()
+
+
+def fan_mode(access, secret):
+    """Betriebsart der Lüfter (Eigenheit von Supermicro) – oder None, wenn das Gerät den Befehl nicht kennt."""
+    try:
+        code = int(run(access, secret, ["raw", "0x30", "0x45", "0x00"]).strip().split()[0], 16)
+    except (IpmiError, ValueError, IndexError):
+        return None
+    return next((name for name, value in _FAN_CODES.items() if value == code), None)
+
+
+def set_fan_mode(access, secret, mode):
+    if mode not in _FAN_CODES:
+        raise IpmiError("Diese Betriebsart gibt es nicht.")
+    run(access, secret, ["raw", "0x30", "0x45", "0x01", "0x{:02x}".format(_FAN_CODES[mode])])
+    return mode
+
+
+def clear_events(access, secret):
+    """Leert das Ereignisprotokoll des Geräts. Das lässt sich nicht zurücknehmen."""
+    return run(access, secret, ["sel", "clear"]).strip()
+
+
+def network(access, secret):
+    """Netzwerk des BMC, wie er es selbst nennt: Adresse, Maske, Gateway, Herkunft, MAC, VLAN. Leer, wenn er nichts sagt."""
+    try:
+        pairs = parse_pairs(run(access, secret, ["lan", "print", "1"]))
+    except IpmiError:
+        return {}
+    vlan = pairs.get("802.1q VLAN ID", "")
+    found = {"source": pairs.get("IP Address Source", "").replace(" Address", ""), "address": pairs.get("IP Address", ""),
+             "mask": pairs.get("Subnet Mask", ""), "gateway": pairs.get("Default Gateway IP", ""), "mac": pairs.get("MAC Address", ""),
+             "vlan": "" if vlan.lower() in ("", "disabled") else vlan}
+    return {k: v for k, v in found.items() if v}
+
+
+def settings(access, secret, bmc_info):
+    """Was sich am BMC einstellen lässt und wie es steht (das Verhalten nach Stromausfall steht beim Gehäuse)."""
+    found = {"network": network(access, secret), "policies": list(POLICIES)}
+    if is_supermicro(bmc_info):
+        found["fan_mode"], found["fan_modes"] = fan_mode(access, secret), list(FAN_MODES)
+    return found
 
 
 FAULTS = ("Main Power Fault", "Power Control Fault", "Power Overload", "Drive Fault", "Cooling/Fan Fault")

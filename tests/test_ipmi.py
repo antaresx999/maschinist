@@ -161,12 +161,12 @@ def test_abfrage_haelt_den_stand_fest(admin, clean, tmp_path, monkeypatch):
         assert len(names) == 10 and "ipmi:CPU1 Temp" in names and "ipmi:Stromaufnahme" in names and "ipmi:FAN3" not in names
         assert [e["record"] for e in bmc.events(conn, sid)] == ["1a", "4", "2", "1", "3"]               # jüngste zuerst, ohne Zeit zuletzt
     first = log.read_text().count("\n")
-    assert first == 7                         # Gehäuse, Sensoren, Zustände, Strom, Ereignisse, BMC, Hardware
+    assert first == 9                         # Gehäuse, Sensoren, Zustände, Strom, Ereignisse, BMC, Hardware, Netzwerk, Lüfter
 
     # die nächste Runde liest Ereignisse und Hardware nicht schon wieder – und nichts doppelt
     assert bmc.poll(sid) is True
     assert log.read_text().count("\n") == first + 4
-    assert bmc.poll(sid, force=True) is True and log.read_text().count("\n") == first + 4 + 7
+    assert bmc.poll(sid, force=True) is True and log.read_text().count("\n") == first + 4 + 9
     with db.get() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bmc_events WHERE system_id=?", (sid,)).fetchone()[0] == 5
         assert SECRET not in json.dumps(db.all_(conn, "SELECT * FROM bmc_state"))

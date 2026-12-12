@@ -167,7 +167,14 @@ Systems aus. Jeder Befehl geht über eine eigene Seite, die sagt, was er bewirkt
 (herunterfahren, aus, Reset, aus und wieder ein), verlangt dort den eingetippten Namen des Systems. Jeder Befehl
 steht im Protokoll – auch der, den der BMC nicht annimmt, mit dessen Grund. Angeboten wird nur, was der BMC auf
 dem gewählten Weg kann: Über Redfish fehlt bei den geprüften Geräten «aus und wieder ein». Über Redfish lässt
-sich zusätzlich der Gehäusekontakt zurücksetzen. Ein Befehl geht nie zweimal hinaus, auch wenn die Verbindung
+sich zusätzlich der Gehäusekontakt zurücksetzen.
+
+**Einstellen (E3).** Auf derselben Seite steht, wie der BMC eingestellt ist: die Betriebsart der Lüfter (eine Eigenheit
+von Supermicro; angeboten nur dort), das Verhalten nach einem Stromausfall (nur über IPMI), das Netzwerk des BMC
+(nur zur Ansicht) und – über Redfish – ob «SMC RAKP» eingeschaltet ist. Wer schreiben darf, ändert Lüfter und
+Stromverhalten und leert das Ereignisprotokoll des Geräts; jede Änderung steht im Protokoll. Die Einstellungen
+liest Maschinist alle sechs Stunden, nach jeder Änderung und auf «Jetzt abfragen».
+ Ein Befehl geht nie zweimal hinaus, auch wenn die Verbindung
 abbricht. **An echten Geräten ist das Schalten noch nicht geprüft** (offene Frage 4).
 
 Einschalten, sanft herunterfahren (wie ein Druck auf den Knopf), hart ausschalten, Reset, aus und
@@ -306,7 +313,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0) |
 | E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
 | E2 | BMC lesen über IPMI oder Redfish: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.4.0); an Platinen der Baureihen X12 und X13 geprüft, Rest siehe Frage 14 |
-| E3 | BMC schalten und einstellen. Teil 1: ein, herunterfahren, aus, Reset, Startgerät, Lampe, Gehäusekontakt – über IPMI und Redfish. Teil 2: Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart, Ereignisprotokoll leeren | Teil 1 gebaut (0.5.1), nur gegen nachgestellte BMC geprüft; Teil 2 offen |
+| E3 | BMC schalten und einstellen: ein, herunterfahren, aus, Reset, Startgerät, Lampe, Gehäusekontakt; Lüfter-Betriebsart, Verhalten nach Stromausfall, Ereignisprotokoll leeren; Netzwerk des BMC anzeigen – über IPMI und Redfish | gebaut (0.6.0). Am echten Gerät geprüft: Lampe und Startgerät; alles andere nur gegen nachgestellte BMC. Nicht gebaut: Netzwerk des BMC ändern, Grenzwerte der Sensoren (Frage 15) |
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | offen |
@@ -357,4 +364,5 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
 | 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |
-| 14 | BMC an echten Geräten, Rest: die dritte Supermicro-Platine (ältere Baureihen antworten langsamer, nennen Grenzen und Zustände teils anders und haben oft kein Redfish); der Text zu einem ausgefallenen Netzteil ist auf beiden Wegen nur nachgestellt geprüft; warum der BMC der X13-Platine Konten über IPMI ablehnt, die er über Redfish annimmt, ist ungeklärt – dort liest Maschinist über Redfish | E2 |
+| 14 | BMC an echten Geräten, Rest: die dritte Supermicro-Platine (ältere Baureihen antworten langsamer, nennen Grenzen und Zustände teils anders und haben oft kein Redfish); der Text zu einem ausgefallenen Netzteil ist auf beiden Wegen nur nachgestellt geprüft; Schaltbefehle, Lüfter-Betriebsart und das Leeren des Ereignisprotokolls sind an keinem echten Gerät geprüft. Geklärt ist, warum der BMC der X13-Platine Konten über IPMI ablehnte: Dort war die Supermicro-Einstellung «SMC RAKP» eingeschaltet – dann nimmt der BMC nur Supermicros eigene Programme an | E2, E3 |
+| 15 | Einstellungen des BMC, die bewusst fehlen: das Netzwerk des BMC ändern (wer sich vertippt, sperrt sich aus – Maschinist zeigt es nur an) und die Grenzwerte der Sensoren ändern (nützlich etwa für langsam drehende Lüfter, geht einheitlich nur über IPMI). Ob und wie das kommen soll, ist offen. Das Verhalten nach einem Stromausfall bieten die geprüften BMC über Redfish nicht an, nur über IPMI | E3 |

@@ -80,6 +80,17 @@ BIOS-Einstellungen), die Lampe zum Auffinden im Schrank und – über Redfish �
 Jeder Befehl verlangt eine Bestätigung; was den Server anhält, verlangt den eingetippten Namen des Systems. Jeder
 Befehl steht im Protokoll, auch ein abgewiesener. Der Benutzer am BMC braucht dafür mindestens die Rolle «Operator».
 
+### Einstellen
+
+Auf der Seite eines Servers steht auch, wie der BMC eingestellt ist: die Betriebsart der Lüfter (bei Supermicro), das
+Verhalten nach einem Stromausfall (über IPMI) und das Netzwerk des BMC. Wer schreiben darf, ändert Lüfter und
+Stromverhalten und leert das Ereignisprotokoll des Geräts. Das Netzwerk des BMC zeigt Maschinist nur an – wer es
+ändert, kann sich aussperren.
+
+Bei Supermicro gibt es die Einstellung «SMC RAKP». Ist sie am BMC eingeschaltet, lehnt er die Anmeldung gewöhnlicher
+IPMI-Programme ab (ipmitool meldet «RAKP 2 HMAC is invalid»), auch mit richtigem Passwort. Dann entweder «SMC RAKP» am
+BMC ausschalten oder den Weg über Redfish wählen; über Redfish zeigt Maschinist an, wie die Einstellung steht.
+
 ### Redfish statt IPMI
 
 Je Zugang lässt sich der Weg zum BMC wählen. **Redfish** nutzt die Web-Schnittstelle des BMC über HTTPS (Port 443),

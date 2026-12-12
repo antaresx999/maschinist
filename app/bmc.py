@@ -81,7 +81,7 @@ def poll(system_id, force=False):
             events_age, inventory_age = _age(conn, "events_at", system_id), _age(conn, "inventory_at", system_id)
             # Hat der BMC die Anmeldung abgelehnt, wartet Maschinist, bevor es von selbst wieder anklopft: Ein BMC sperrt
             # ein Konto nach wenigen Fehlversuchen. Sofort geht es weiter, sobald der Zugang geändert ist – oder auf Knopfdruck.
-            last = conn.execute("SELECT cause, checked_at, data, strftime('%s','now') - strftime('%s', checked_at) AS age "
+            last = conn.execute("SELECT cause, checked_at, data, inventory, strftime('%s','now') - strftime('%s', checked_at) AS age "
                                 "FROM bmc_state WHERE system_id=?", (system_id,)).fetchone()
             before = json.loads(last["data"] or "{}").get("protocol", "") if last else ""
             if (not force and last and last["cause"] in AUTH_CAUSES and last["age"] < AUTH_RETRY
@@ -94,7 +94,9 @@ def poll(system_id, force=False):
         protocol = access["options"].get("protocol") or "ipmi"
         switched = bool(before) and before != protocol          # anderer Weg als zuletzt: Ereignisse und Hardware neu lesen
         want_events = force or switched or events_age is None or events_age >= EVENTS_EVERY
-        want_inventory = force or switched or inventory_age is None or inventory_age >= INVENTORY_EVERY
+        # nach einem Update von Maschinist fehlen dem gemerkten Stand die Einstellungen des BMC: gleich nachlesen
+        known = "settings" in json.loads(last["inventory"] or "{}") if last else False
+        want_inventory = force or switched or not known or inventory_age is None or inventory_age >= INVENTORY_EVERY
         try:
             found = (redfish.read if protocol == "redfish" else _read_ipmi)(access, secret, want_events, want_inventory)
         except ipmi.IpmiError as exc:
@@ -163,6 +165,15 @@ def act(system_id, kind, **params):
         return tool.identify(access, secret, params["on"])
     if kind == "rearm" and tool is redfish:
         return redfish.rearm(access, secret)
+    if kind == "fan":
+        return tool.set_fan_mode(access, secret, params["mode"])
+    if kind == "policy" and tool is ipmi:           # über Redfish bieten die geprüften Geräte das nicht an
+        return ipmi.set_policy(access, secret, params["policy"])
+    if kind == "sel_clear":
+        said = tool.clear_events(access, secret)
+        with db.get() as conn:                      # was Maschinist davon gemerkt hatte, gilt nicht mehr
+            conn.execute("DELETE FROM bmc_events WHERE system_id=?", (system_id,))
+        return said
     raise NotPossible(kind)
 
 
@@ -196,9 +207,11 @@ def _shape(row):
     row["watts_note"] = data.get("watts_note", "")
     row["can"] = data.get("can") or {"power": [], "rearm": False}
     row["boot"], row["led"] = data.get("boot"), data.get("led")
+    policy = row["chassis"].get("Power Restore Policy", "")          # nennt nur IPMI, bei jeder Abfrage
+    row["policy"] = policy if policy in ipmi.POLICIES else ""
     row["protocol"] = json.loads(row.pop("access_options", None) or "{}").get("protocol") or "ipmi"
-
     row["inventory"] = json.loads(row.get("inventory") or "{}")
+    row["settings"] = row["inventory"].get("settings") or {}
     row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
     limit = max(config.IPMI_SECONDS, 60) * STALE
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > limit

@@ -62,6 +62,54 @@
 </div>
 {% endif %}
 
+{% set st = entry.settings %}
+{% if st.fan_modes or entry.policy or st.network or st.smc_rakp %}
+<div class="card" id="einstellen">
+  <h2>{{ t('ipmi.set_title') }}</h2>
+  {% if st.fan_modes %}
+  <form method="post" action="/ipmi/{{ entry.id }}/luefter">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row3">
+      <label>{{ t('ipmi.fan_title') }}
+        <select name="modus"{{ ' disabled' if not can_write }}>{% for m in st.fan_modes %}<option value="{{ m }}"{{ ' selected' if st.fan_mode == m }}>{{ t('ipmi.fan_' ~ m) }}</option>{% endfor %}</select>
+      </label>
+      <span></span>
+      {% if can_write %}<div class="filter-actions"><button class="btn">{{ t('ipmi.boot_set') }}</button></div>{% endif %}
+    </div>
+    <p class="hint">{{ t('ipmi.fan_hint') }}</p>
+  </form>
+  {% endif %}
+  {% if entry.policy %}
+  <form class="section-form" method="post" action="/ipmi/{{ entry.id }}/stromausfall">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row3">
+      <label>{{ t('ipmi.policy_title') }}
+        <select name="verhalten"{{ ' disabled' if not can_write }}>{% for p in policies %}<option value="{{ p }}"{{ ' selected' if entry.policy == p }}>{{ t('ipmi.policy_' ~ p|replace('-', '_')) }}</option>{% endfor %}</select>
+      </label>
+      <span></span>
+      {% if can_write %}<div class="filter-actions"><button class="btn">{{ t('ipmi.boot_set') }}</button></div>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  {% if st.network %}
+  <div class="section-form">
+    <div class="kv">
+      {% for key in ['address', 'mask', 'gateway', 'source', 'mac', 'vlan', 'hostname'] %}
+      {% if st.network.get(key) %}<span>{{ t('ipmi.net_' ~ key) }}</span><b class="mono">{{ st.network[key] }}</b>{% endif %}
+      {% endfor %}
+    </div>
+    <p class="hint">{{ t('ipmi.net_hint') }}</p>
+  </div>
+  {% endif %}
+  {% if st.smc_rakp %}
+  <div class="section-form">
+    <div class="kv"><span>SMC RAKP</span><b>{{ st.smc_rakp }}</b></div>
+    <p class="hint">{{ t('ipmi.rakp_hint') }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if known %}
 <div class="card">
   <div class="card-head">
@@ -132,7 +180,7 @@
 </details>
 {% endif %}
 
-<div class="section-row"><h2>{{ t('ipmi.events') }}</h2>{% if entry.events_at %}<span class="sub">{{ t('ipmi.checked', when=entry.events_at|dt) }}</span>{% endif %}</div>
+<div class="section-row" id="ereignisse"><h2>{{ t('ipmi.events') }}</h2>{% if entry.events_at %}<span class="sub">{{ t('ipmi.checked', when=entry.events_at|dt) }}</span>{% endif %}</div>
 {% if events %}
 <div class="card table-card"><table class="table">
   <thead><tr><th>{{ t('ipmi.event_time') }}</th><th>{{ t('ipmi.sensor') }}</th><th>{{ t('ipmi.event') }}</th><th class="hide-sm">{{ t('ipmi.event_direction') }}</th></tr></thead>
@@ -143,6 +191,12 @@
   </tbody>
 </table></div>
 <p class="hint">{{ t('ipmi.events_hint') }}</p>
+{% if can_write and entry.ok %}
+<form method="post" action="/ipmi/{{ entry.id }}/ereignisse-leeren" data-confirm="{{ t('ipmi.events_clear_confirm', name=entry.name) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="actions left"><button class="btn sm danger">{{ t('ipmi.events_clear') }}</button></div>
+</form>
+{% endif %}
 {% else %}
 <p class="muted">{{ t('ipmi.events_none') }}</p>
 {% endif %}

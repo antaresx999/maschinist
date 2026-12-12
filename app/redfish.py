@@ -335,6 +335,66 @@ def rearm(access, secret):
         return "Normal"
 
 
+FAN_NAMES = {"standard": "Standard", "full": "FullSpeed", "optimal": "Optimal", "heavyio": "HeavyIO"}
+FAN_PATH = "/Oem/Supermicro/FanMode"            # Eigenheit von Supermicro, unterhalb des BMC
+RAKP_PATH = "/Oem/Supermicro/SMCRAKP"
+
+
+def _optional(session, path):
+    """Eine Seite, die es nicht bei jedem BMC gibt: ihr Inhalt oder {}."""
+    try:
+        return session.get(path)
+    except RedfishError as exc:
+        if exc.cause:               # abgelehnt oder anderes Zertifikat: Das ist kein «gibt es nicht»
+            raise
+        return {}
+
+
+def settings(session, where, manager):
+    """Was sich am BMC einstellen lässt und wie es steht: Lüfter-Betriebsart, Netzwerk, «SMC RAKP»."""
+    found = {}
+    fan = _optional(session, where["manager"] + FAN_PATH)
+    if fan.get("Mode"):
+        offered = fan.get("Mode@Redfish.AllowableValues") or list(FAN_NAMES.values())
+        found["fan_mode"] = next((k for k, v in FAN_NAMES.items() if v == fan["Mode"]), None)
+        found["fan_modes"] = [k for k, v in FAN_NAMES.items() if v in offered]
+    link = (manager.get("EthernetInterfaces") or {}).get("@odata.id")
+    members = (_optional(session, link).get("Members") or []) if link else []
+    port = _optional(session, members[0]["@odata.id"]) if members else {}
+    if port:
+        address = next(iter(port.get("IPv4Addresses") or []), {})
+        vlan = port.get("VLAN") or {}
+        net = {"source": address.get("AddressOrigin") or "", "address": address.get("Address") or "", "mask": address.get("SubnetMask") or "",
+               "gateway": address.get("Gateway") or "", "mac": port.get("MACAddress") or "", "hostname": port.get("HostName") or "",
+               "vlan": str(vlan.get("VLANId")) if vlan.get("VLANEnable") else ""}
+        found["network"] = {k: v for k, v in net.items() if v}
+    rakp = _optional(session, where["manager"] + RAKP_PATH)
+    if rakp.get("Mode"):
+        found["smc_rakp"] = rakp["Mode"]
+    return found
+
+
+def set_fan_mode(access, secret, mode):
+    if mode not in FAN_NAMES:
+        raise RedfishError("Diese Betriebsart gibt es nicht.")
+    with Session(access, secret) as session:
+        session.send("PATCH", paths(session)["manager"] + FAN_PATH, {"Mode": FAN_NAMES[mode]})
+        return FAN_NAMES[mode]
+
+
+def clear_events(access, secret):
+    """Leert das Ereignisprotokoll des Geräts. Das lässt sich nicht zurücknehmen."""
+    with Session(access, secret) as session:
+        system = session.get(paths(session)["system"])
+        services = session.get((system.get("LogServices") or {}).get("@odata.id") or paths(session)["system"] + "/LogServices")
+        members = services.get("Members") or []
+        target = ((session.get(members[0]["@odata.id"]).get("Actions") or {}).get("#LogService.ClearLog") or {}).get("target") if members else None
+        if not target:
+            raise RedfishError("Der BMC bietet das Leeren des Ereignisprotokolls nicht an.")
+        session.send("POST", target, {})
+        return "ClearLog"
+
+
 # --------------------------------------------------------------------------- #
 # Abfrage
 # --------------------------------------------------------------------------- #
@@ -367,7 +427,9 @@ def read(access, secret, want_events=False, want_inventory=False):
                 events += parse_events(body)
                 page = body.get("Members@odata.nextLink")
         if want_inventory:
-            inventory = parse_inventory(system, chassis, session.get(where["manager"]))
+            manager = session.get(where["manager"])
+            inventory = parse_inventory(system, chassis, manager)
+            inventory["settings"] = settings(session, where, manager)
         level, causes = health(sensors, system, chassis)
         intrusion = (chassis.get("PhysicalSecurity") or {}).get("IntrusionSensor")
         pairs = {"System Power": str(system.get("PowerState") or "").lower(),

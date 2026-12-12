@@ -8,6 +8,7 @@ sind erfunden. Stellschrauben über die Umgebung:
   FAKE_IPMI_HOT=1                eine Temperatur ist kritisch, ein Lüfter steht
   FAKE_IPMI_OFF=1                der Server ist ausgeschaltet
   FAKE_IPMI_PSU=1                ein Netzteil ist ausgefallen
+  FAKE_IPMI_VENDOR=<Name>        der BMC stammt von einem anderen Hersteller als Supermicro
   FAKE_IPMI_NOPOWER=1            das Netzteil misst die Stromaufnahme nicht
   FAKE_IPMI_LOG=<Datei>          schreibt jeden Aufruf (ohne Passwort) in diese Datei
   FAKE_IPMI_STATE=<Datei>        merkt sich darin, was geschaltet wurde (Strom, Startgerät, Lampe)
@@ -40,7 +41,7 @@ Power Overload       : false
 Power Interlock      : inactive
 Main Power Fault     : false
 Power Control Fault  : false
-Power Restore Policy : always-off
+Power Restore Policy : {policy}
 Last Power Event     : command
 Chassis Intrusion    : inactive
 Front-Panel Lockout  : inactive
@@ -52,8 +53,8 @@ MC = """Device ID                 : 32
 Device Revision           : 1
 Firmware Revision         : 1.74
 IPMI Version              : 2.0
-Manufacturer ID           : 10876
-Manufacturer Name         : Supermicro
+Manufacturer ID           : {vendor_id}
+Manufacturer Name         : {vendor}
 Product ID                : 2404 (0x0964)
 Product Name              : Unknown (0x964)
 Device Available          : yes
@@ -70,6 +71,15 @@ FRU = """ Chassis Type          : Rack Mount Chassis
  Product Manufacturer  : Supermicro
  Product Part Number   : SYS-0000M-MUSTER
  Product Serial        : S000000MUSTER01
+"""
+
+LAN = """Set in Progress         : Set Complete
+IP Address Source       : DHCP Address
+IP Address              : 192.0.2.21
+Subnet Mask             : 255.255.255.0
+MAC Address             : 02:00:5e:00:53:21
+Default Gateway IP      : 192.0.2.1
+802.1q VLAN ID          : Disabled
 """
 
 DCMI = """
@@ -171,6 +181,28 @@ def main():
         remember(power="off" if rest[2] in ("off", "soft") else "on")
         print("Chassis Power Control: " + words[rest[2]])
         return
+    if rest[:2] == ["chassis", "policy"] and len(rest) == 3:
+        remember(policy=rest[2])
+        print("Set chassis power restore policy to " + rest[2])
+        return
+    if rest[:3] == ["raw", "0x30", "0x45"]:                  # Betriebsart der Lüfter, Eigenheit von Supermicro
+        if os.environ.get("FAKE_IPMI_VENDOR"):
+            fail("Unable to send RAW command (channel=0x0 netfn=0x30 lun=0x0 cmd=0x45 rsp=0xc1): Invalid command")
+        if rest[3:] == ["0x00"]:
+            print(" {:02x}".format(state.get("fan", 2)))
+            return
+        if rest[3:4] == ["0x01"] and len(rest) == 5:
+            if options.get("-L") == "USER":
+                fail("Unable to send RAW command (channel=0x0 netfn=0x30 lun=0x0 cmd=0x45 rsp=0xd4): Insufficient privilege level")
+            remember(fan=int(rest[4], 16))
+            return
+    if rest == ["sel", "clear"]:
+        remember(sel_cleared=True)
+        print("Clearing SEL.  Please allow a few seconds to erase.")
+        return
+    if rest == ["lan", "print", "1"]:
+        sys.stdout.write(LAN)
+        return
     if rest[:2] == ["chassis", "bootdev"] and len(rest) in (3, 4):
         remember(boot=rest[2], efi=rest[3:] == ["options=efiboot"])
         print("Set Boot Device to " + rest[2])
@@ -186,9 +218,11 @@ def main():
             sys.stdout.write(SENSORS.format(cpu="96.000" if hot else "39.000", cpu_state="cr" if hot else "ok",
                                             fan="0.000   " if hot else "2900.000", fan_state="nr" if hot else "ok"))
     elif rest == ["chassis", "status"]:
-        sys.stdout.write(CHASSIS.format(power="off" if off else "on", fan_fault="true" if hot else "false"))
+        sys.stdout.write(CHASSIS.format(power="off" if off else "on", fan_fault="true" if hot else "false",
+                                        policy=state.get("policy", "always-off")))
     elif rest == ["mc", "info"]:
-        sys.stdout.write(MC)
+        other = os.environ.get("FAKE_IPMI_VENDOR")           # ein anderer Hersteller als Supermicro
+        sys.stdout.write(MC.format(vendor_id="343" if other else "10876", vendor=other or "Supermicro"))
     elif rest == ["fru", "print", "0"]:
         sys.stdout.write(FRU)
     elif rest == ["dcmi", "power", "reading"]:
@@ -200,7 +234,7 @@ def main():
     elif rest == ["sdr", "elist"]:
         sys.stdout.write(SDR.format(psu=", Failure detected" if os.environ.get("FAKE_IPMI_PSU") else ""))
     elif rest == ["sel", "elist"]:
-        sys.stdout.write(SEL)
+        sys.stdout.write("SEL has no entries\n" if state.get("sel_cleared") else SEL)
     else:
         fail("Invalid command: " + " ".join(rest))
 

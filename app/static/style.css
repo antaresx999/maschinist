@@ -194,7 +194,7 @@ h1 .tag { vertical-align: middle; font-size: .75rem; }
 @media (max-width: 640px) { .row3 { grid-template-columns: 1fr; } }
 
 /* Springt die Seite zu einer Karte (nach einem Befehl), bleibt deren Titel unter der Kopfzeile sichtbar */
-.card[id] { scroll-margin-top: 5rem; }
+.card[id], .section-row[id] { scroll-margin-top: 5rem; }
 
 /* Rückmeldungen: Einblendung unten in der Mitte, über der Seite */
 .toasts { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; justify-items: center; width: max-content; max-width: min(720px, calc(100vw - 24px)); }

@@ -39,7 +39,8 @@ class FakeBmc:
         self.folder, self.port = folder, port
         self.users = {USER: PASSWORD}
         self.hot = self.off = self.psu_bad = self.no_power = self.intrusion = self.forbidden = self.garbage = False
-        self.readonly = self.led = False
+        self.readonly = self.led = self.cleared = False
+        self.fan, self.rakp = "Optimal", "Disabled"
         self.boot = {"BootSourceOverrideEnabled": "Disabled", "BootSourceOverrideMode": "Legacy", "BootSourceOverrideTarget": "None"}
         self.writes = []            # die Eingriffe, die angekommen sind: (Art, Adresse, Inhalt)
         self.requests = []          # die Adressen der Anfragen, die angemeldet angekommen sind
@@ -96,9 +97,20 @@ class FakeBmc:
                 "PowerSupplies": [{"Name": "Power Supply Bay 1", "Status": bad if self.psu_bad else ok, "LineInputVoltage": 230,
                                    "PowerInputWatts": 85, "Model": "PWS-MUSTER", "SerialNumber": "P0000MUSTER001"}],
                 "PowerControl": [{"Name": "System Power Control", "PowerConsumedWatts": None if self.no_power else 71}]},
-            "/redfish/v1/Managers/1": {"ManagerType": "BMC", "FirmwareVersion": "09.08.07", "Model": "MUSTER"},
+            "/redfish/v1/Managers/1": {"ManagerType": "BMC", "FirmwareVersion": "09.08.07", "Model": "MUSTER",
+                                       "EthernetInterfaces": {"@odata.id": "/redfish/v1/Managers/1/EthernetInterfaces"}},
+            "/redfish/v1/Managers/1/Oem/Supermicro/FanMode": {
+                "Mode": self.fan, "Mode@Redfish.AllowableValues": ["Standard", "FullSpeed", "Optimal", "HeavyIO"]},
+            "/redfish/v1/Managers/1/Oem/Supermicro/SMCRAKP": {"Mode": self.rakp},
+            "/redfish/v1/Managers/1/EthernetInterfaces": {"Members": [{"@odata.id": "/redfish/v1/Managers/1/EthernetInterfaces/1"},
+                                                                       {"@odata.id": "/redfish/v1/Managers/1/EthernetInterfaces/ToHost"}]},
+            "/redfish/v1/Managers/1/EthernetInterfaces/1": {
+                "MACAddress": "02:00:5e:00:53:34", "HostName": None, "VLAN": {"VLANEnable": False, "VLANId": 1},
+                "IPv4Addresses": [{"Address": "192.0.2.34", "SubnetMask": "255.255.255.0", "AddressOrigin": "DHCP", "Gateway": "192.0.2.1"}]},
+            "/redfish/v1/Systems/1/LogServices/Log1": {"Name": "Health Event Log Service", "Actions": {"#LogService.ClearLog": {
+                "target": "/redfish/v1/Systems/1/LogServices/Log1/Actions/LogService.ClearLog"}}},
             "/redfish/v1/Systems/1/LogServices": {"Members": [{"@odata.id": "/redfish/v1/Systems/1/LogServices/Log1"}]},
-            "/redfish/v1/Systems/1/LogServices/Log1/Entries": {
+            "/redfish/v1/Systems/1/LogServices/Log1/Entries": {"Members": [], "Members@odata.count": 0} if self.cleared else {
                 "Members": entries[:2], "Members@odata.count": 3,
                 "Members@odata.nextLink": "/redfish/v1/Systems/1/LogServices/Log1/Entries?$skip=2"},
             "/redfish/v1/Systems/1/LogServices/Log1/Entries?$skip=2": {"Members": entries[2:], "Members@odata.count": 3},
@@ -164,6 +176,14 @@ class FakeBmc:
                         bmc.boot.update(body["Boot"])
                     if "LocationIndicatorActive" in body:
                         bmc.led = bool(body["LocationIndicatorActive"])
+                    return self.reply(200, {})
+                if method == "PATCH" and self.path == "/redfish/v1/Managers/1/Oem/Supermicro/FanMode":
+                    if body.get("Mode") not in ("Standard", "FullSpeed", "Optimal", "HeavyIO"):
+                        return refuse("The value {} for the property Mode is not in the list of acceptable values.".format(body.get("Mode")))
+                    bmc.fan = body["Mode"]
+                    return self.reply(200, {})
+                if method == "POST" and self.path == "/redfish/v1/Systems/1/LogServices/Log1/Actions/LogService.ClearLog":
+                    bmc.cleared = True
                     return self.reply(200, {})
                 if method == "PATCH" and self.path == "/redfish/v1/Chassis/1":
                     if (body.get("PhysicalSecurity") or {}).get("IntrusionSensor") == "Normal":
