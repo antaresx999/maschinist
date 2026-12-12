@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ t('mod.ipmi.name') }} · {{ site_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('mod.ipmi.name') }}</h1>
+    <p class="muted">{{ t('mod.ipmi.desc') }}</p>
+  </div>
+</div>
+{% if not tool %}<p class="notice warn">{{ t('ipmi.no_tool') }}</p>{% endif %}
+{% if not entries %}
+<div class="card empty">
+  <h2>{{ t('ipmi.none_title') }}</h2>
+  <p class="muted">{{ t('ipmi.none_text') }}</p>
+  {% if user.role == 'admin' %}<p><a class="btn" href="/admin/systeme">{{ t('nav.systems') }}</a></p>{% endif %}
+</div>
+{% else %}
+<div class="cards">
+  {% for e in entries %}
+  <a class="card tile state-{{ e.level }}" href="/ipmi/{{ e.id }}">
+    <div class="tile-head">
+      <h2>{{ e.name }}</h2>
+      <span class="tag level-{{ e.level }}">{{ t('ipmi.level_' ~ e.level) }}</span>
+      {% if e.power and e.ok %}<span class="tag {{ 'grey' if e.power == 'off' }}">{{ t('ipmi.power_' ~ e.power) }}</span>{% endif %}
+    </div>
+    <p class="sub">{{ e.group_name or t('sys.no_group') }} · {{ e.bmc_address }}</p>
+    {% if e.level == 'down' %}
+    <p class="sub warn tile-foot">{{ e.error }}</p>
+    {% elif e.level == 'pending' %}
+    <p class="sub tile-foot">{{ t('ipmi.pending_text') }}</p>
+    {% else %}
+    <div class="kv">
+      {% if e.top.hottest %}<span>{{ t('ipmi.hottest') }}</span><b>{{ number(e.top.hottest.value) }} °C <span class="sub">{{ e.top.hottest.name }}</span></b>{% endif %}
+      {% if e.top.slowest %}<span>{{ t('ipmi.fans', n=e.top.fans) }}</span><b>{{ t('ipmi.from_rpm', rpm=number(e.top.slowest.value)) }}</b>{% endif %}
+      {% if e.watts is not none %}<span>{{ t('ipmi.watts') }}</span><b>{{ e.watts }} W</b>{% endif %}
+      {% if e.causes %}<span>{{ t('ipmi.causes') }}</span><b class="neg">{{ e.causes|join(', ') }}</b>{% endif %}
+    </div>
+    {% endif %}
+    <p class="sub tile-foot">{% if e.checked_at %}{{ t('ipmi.checked', when=e.checked_at|dt) }}{% if e.stale %} · <span class="warn">{{ t('ipmi.stale') }}</span>{% endif %}{% endif %}</p>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -110,14 +110,18 @@ def test_zugang_zum_bmc(admin, clean):
         assert systems.secret_of(conn, sid, "bmc") == SECRET
         assert systems.accesses(conn, sid)["bmc"]["has_secret"] and "secret" not in systems.accesses(conn, sid)["bmc"]
     assert "BMC (IPMI)" in admin.get(URL).text and "kein Zugang" not in admin.get(URL).text
-    assert "Systeme mit BMC-Zugang" in admin.get("/").text
 
     # ohne neues Passwort bleibt das alte; mit neuem gilt das neue
     assert "ist gespeichert" in add_bmc(admin, sid, address="192.0.2.8", username="betrieb", secret="", port="6230").text
     with db.get() as conn:
         assert systems.secret_of(conn, sid, "bmc") == SECRET
         assert systems.accesses(conn, sid)["bmc"]["port"] == 6230
-    add_bmc(admin, sid, secret="ganz neu")
+    assert "ist gespeichert" in add_bmc(admin, sid, privilege="USER").text
+    with db.get() as conn:
+        assert systems.accesses(conn, sid)["bmc"]["opts"] == {"privilege": "USER"}
+    add_bmc(admin, sid, secret="ganz neu", privilege="Root")                    # Unbekanntes wird nicht gespeichert
+    with db.get() as conn:
+        assert systems.accesses(conn, sid)["bmc"]["opts"] == {}
     with db.get() as conn:
         assert systems.secret_of(conn, sid, "bmc") == "ganz neu"
     # der verschlüsselte Wert gehört zu diesem System: an ein anderes gehängt, lässt er sich nicht lesen

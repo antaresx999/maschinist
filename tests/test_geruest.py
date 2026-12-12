@@ -57,6 +57,8 @@ def test_administrator_sieht_alle_module(admin):
 
 def test_rechte_je_modul(admin, make_user):
     c = make_user("lea", {"ipmi": 1, "systeme": 2})
+    reader = make_user("leser", {"anwendungen": 1})
+    assert "Dein Recht: Lesen" in reader.get("/anwendungen").text
     html = c.get("/").text
     assert 'href="/ipmi"' in html and 'href="/systeme"' in html
     for m in modules.MODULES:
@@ -64,7 +66,6 @@ def test_rechte_je_modul(admin, make_user):
         assert c.get(m["path"]).status_code == expected, m["key"]
         if expected == 403:
             assert 'href="{}"'.format(m["path"]) not in html
-    assert "Dein Recht: Lesen" in c.get("/ipmi").text
     assert "Dein Recht: Schreiben" in c.get("/systeme").text
     assert c.get("/admin/benutzer").status_code == 403
     assert c.post("/admin/benutzer/neu", data={"csrf": c.csrf, "username": "x1", "password": "x" * 12}).status_code == 403
@@ -104,7 +105,7 @@ def test_ohne_rechte_gibt_es_einen_hinweis(admin, make_user):
 
 def test_rechte_aendern_wirkt_sofort(admin, make_user):
     c = make_user("tim", {"ipmi": 1})
-    assert "In Vorbereitung" in c.get("/ipmi").text and c.get("/anwendungen").status_code == 403
+    assert c.get("/ipmi").status_code == 200 and c.get("/anwendungen").status_code == 403
     uid = user_id(admin, "tim")
     r = admin.post("/admin/benutzer/{}".format(uid), data={
         "csrf": admin.csrf, "action": "save", "display_name": "Tim", "role": "user", "active": "1",
@@ -215,9 +216,9 @@ def test_schutz_kopfzeilen(anon):
 
 def test_modul_zeigt_was_geplant_ist(admin):
     """Solange ein Modul nicht gebaut ist, nennt seine Seite die Etappe und den Plan."""
-    page = admin.get("/ipmi").text
-    assert "In Vorbereitung" in page and "Etappe E2" in page and "grafische Konsole" in page
-    assert "Etappe E7" in admin.get("/systeme").text and "Etappe E11" in admin.get("/anwendungen").text
+    page = admin.get("/systeme").text
+    assert "In Vorbereitung" in page and "Etappe E7" in page and "Watchdog mit Regeln" in page
+    assert "Etappe E11" in admin.get("/anwendungen").text and "In Vorbereitung" not in admin.get("/ipmi").text
     # Die Etappen stimmen mit dem Konzept überein
     konzept = (Path(__file__).parent.parent / "docs" / "konzept.md").read_text(encoding="utf-8")
     for stage, word in [("E2", "IPMI lesen"), ("E7", "Linux lesen"), ("E11", "Anwendungen")]:
@@ -231,4 +232,4 @@ def test_datenbank_steht_auf_dem_letzten_schritt():
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
-    assert {"users", "user_rights", "recovery_codes"} <= tables
+    assert {"users", "user_rights", "recovery_codes", "systems", "audit", "jobs", "bmc_state", "bmc_events", "samples"} <= tables

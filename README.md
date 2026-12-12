@@ -6,8 +6,10 @@ Italienisch, Französisch oder Englisch.
 
 > **Stand: im Aufbau.** Gebaut sind das Gerüst (E0: Anmeldung, Benutzer mit Rechten je Modul, vier Sprachen, zweiter
 > Faktor, Übersicht, Installer) und die Grundlage (E1: Systeme mit Gruppen und Zugängen, verschlüsselte
-> Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Die Module zeigen vorerst, was
-> geplant ist – siehe [docs/konzept.md](docs/konzept.md).
+> Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Vom Modul IPMI ist das Lesen
+> gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf) – geprüft gegen einen
+> nachgestellten BMC, noch nicht an echten Geräten. Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
 
@@ -50,6 +52,24 @@ Zugänge ein – vorerst den zum Verwaltungsanschluss (BMC, IPMI); weitere Arten
 Zugangsdaten liegen verschlüsselt in der Datenbank (AES-256-GCM). Der Schlüssel dazu steht in einer eigenen Datei,
 `vault.key` im Datenordner, die nur der Dienst lesen kann. Das schützt eine kopierte Datenbank – nicht vor
 jemandem, der auf dem Rechner von Maschinist Root ist. Ein gespeichertes Passwort zeigt Maschinist nie wieder an.
+
+## IPMI
+
+Hat ein System einen Zugang zum BMC, fragt Maschinist ihn jede Minute ab und zeigt unter «IPMI»: ob der Server
+läuft, Temperaturen, Lüfter und Spannungen mit ihren Grenzwerten, den Zustand der Netzteile, die Stromaufnahme
+(wo das Gerät sie nennt), das Ereignisprotokoll des Geräts sowie Typ, Seriennummern und Firmware. Jeder Messwert hat
+einen Verlauf: jede Messung zwei Tage lang, Mittel über fünf Minuten einen Monat, Mittel über eine Stunde zwei Jahre.
+
+Maschinist spricht nicht selbst IPMI, sondern ruft das Programm `ipmitool` auf (der Installer richtet es ein). Was
+Maschinist abfragt, lässt sich darum auf der Befehlszeile nachstellen:
+
+```bash
+IPMI_PASSWORD='…' ipmitool -I lanplus -H <adresse-des-bmc> -U <benutzer> -E -L OPERATOR sensor
+```
+
+Dieselbe Zeile mit `chassis status`, `sdr type "Power Supply"`, `dcmi power reading`, `sel elist`, `mc info` oder
+`fru print 0` statt `sensor` zeigt die übrigen Abfragen. Der BMC braucht dafür IPMI über das Netz (UDP-Port 623)
+und einen Benutzer für Maschinist; die Rolle «Operator» genügt. Die BMC gehören in ein eigenes Verwaltungsnetz.
 
 ## Protokoll und Aufträge
 

@@ -28,6 +28,9 @@ VAULT_KEY = Path(_env("VAULT_KEY", str(DATA_DIR / "vault.key")))
 BORG_BIN = _env("BORG_BIN", "")
 ENV_FILE = Path(_env("ENV_FILE", "/etc/maschinist.env"))
 BACKUP_DIR = DATA_DIR / "sicherung"
+# IPMI: das Programm «ipmitool» (leer = im Suchpfad) und wie oft (Sekunden) die BMC abgefragt werden; 0 = nie von selbst
+IPMITOOL_BIN = _env("IPMITOOL_BIN", "")
+IPMI_SECONDS = int(_env("IPMI_SECONDS", "60"))
 
 
 def ensure_dirs():

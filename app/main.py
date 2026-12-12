@@ -10,9 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import RELEASE, config, db, i18n, tasks
+from . import RELEASE, config, db, i18n, metrics, tasks  # noqa: F401 (metrics trägt seine Aufgabe beim Zeitgeber ein)
 from .routes import router
 from .routes_backup import router as backup_router
+from .routes_ipmi import router as ipmi_router
 from .routes_log import router as log_router
 from .routes_systems import router as systems_router
 from .security import hash_password
@@ -62,6 +63,7 @@ app.include_router(router)
 app.include_router(systems_router)
 app.include_router(log_router)
 app.include_router(backup_router)
+app.include_router(ipmi_router)
 
 
 @app.middleware("http")

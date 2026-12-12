@@ -15,7 +15,7 @@ if ! command -v apt-get >/dev/null; then echo "Dieses Skript ist für Debian ged
 
 echo "==> Pakete installieren"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv rsync curl ca-certificates borgbackup openssh-client >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv rsync curl ca-certificates borgbackup openssh-client ipmitool >/dev/null
 if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
   echo "Maschinist braucht Python 3.11 oder neuer (Debian 12 oder neuer)." >&2; exit 1
 fi

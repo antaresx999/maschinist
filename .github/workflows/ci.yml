@@ -39,6 +39,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/login | grep -q "Anmelden"
           sudo test -f /var/lib/maschinist/initial-admin-password.txt
           borg --version
+          ipmitool -V
       - name: Update-Lauf (zweite Installation)
         run: |
           sudo ./deploy/install.sh

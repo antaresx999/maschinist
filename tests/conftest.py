@@ -10,6 +10,8 @@ os.environ.update({
     "MASCHINIST_DATA": _tmp,
     "MASCHINIST_ADMIN_USER": "admin",
     "MASCHINIST_ADMIN_PASSWORD": "admin-test-passwort",
+    # ein nachgestelltes ipmitool: Kein Test spricht mit einem echten Gerät
+    "MASCHINIST_IPMITOOL_BIN": os.path.join(os.path.dirname(__file__), "fake_ipmitool.py"),
 })
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -93,7 +95,7 @@ def clean():
     """Leerer Bestand: keine Systeme, Gruppen und Aufträge. Das Protokoll bleibt – es lässt sich nicht löschen."""
     def wipe():
         with db.get() as conn:
-            for table in ("accesses", "systems", "system_groups", "jobs"):
+            for table in ("samples", "bmc_events", "bmc_state", "accesses", "systems", "system_groups", "jobs"):
                 conn.execute("DELETE FROM {}".format(table))
     wipe()
     yield

@@ -21,7 +21,7 @@ from . import db
 
 log = logging.getLogger("maschinist.tasks")
 
-WORKERS = 4
+WORKERS = 8
 PERIODIC = []          # {"name", "seconds", "func", "next"}
 HANDLERS = {}          # Art des Auftrags -> Funktion(job, write) -> Ergebnis als Text
 
@@ -151,6 +151,20 @@ def _loop():
             log.exception("Zeitgeber")
         _wake.wait(1.0)
         _wake.clear()
+
+
+def spawn(func, *args):
+    """Lässt eine Funktion neben dem Zeitgeber laufen, damit eine langsame Abfrage ihn nicht aufhält.
+    Steht der Zeitgeber (in den Tests), läuft sie gleich hier."""
+    def safe():
+        try:
+            func(*args)
+        except Exception:
+            log.exception("Hintergrundarbeit %s ist gescheitert", getattr(func, "__name__", func))
+    if _pool:
+        _pool.submit(safe)
+    else:
+        safe()
 
 
 def start():

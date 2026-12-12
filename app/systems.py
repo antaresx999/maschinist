@@ -7,7 +7,9 @@ einer. Das Passwort eines Zugangs liegt verschlüsselt in der Datenbank (``vault
 import ipaddress
 import re
 
-from . import db, modules, vault
+import json
+
+from . import db, vault
 
 
 class Invalid(ValueError):
@@ -18,8 +20,10 @@ class Invalid(ValueError):
 
 # Arten von Zugängen. Weitere (SSH, SNMP, Wake-on-LAN) kommen mit ihren Etappen dazu.
 # port: Vorgabe; user/secret: erlaubte Zeichen. IPMI 2.0 kennt Namen bis 16 und Passwörter bis 20 Zeichen.
+# options: weitere Angaben der Art mit ihren erlaubten Werten (privilege: die Rolle des Benutzers am BMC).
 KINDS = {
-    "bmc": {"port": 623, "user": re.compile(r"[\x21-\x7e]{1,16}"), "secret": re.compile(r"[\x20-\x7e]{1,20}")},
+    "bmc": {"port": 623, "user": re.compile(r"[\x21-\x7e]{1,16}"), "secret": re.compile(r"[\x20-\x7e]{1,20}"),
+            "options": {"privilege": ("USER", "OPERATOR", "ADMINISTRATOR")}},
 }
 
 NAME_MAX, NOTE_MAX, TAGS_MAX, TAG_MAX = 60, 2000, 12, 30
@@ -158,6 +162,7 @@ def accesses(conn, system_id):
     found = {}
     for row in db.all_(conn, "SELECT * FROM accesses WHERE system_id=?", (system_id,)):
         row["has_secret"] = bool(row.pop("secret"))
+        row["opts"] = json.loads(row["options"] or "{}")
         found[row["kind"]] = row
     return found
 
@@ -184,12 +189,13 @@ def save_access(conn, system_id, kind, form):
         sealed = current["secret"]
     else:
         raise Invalid("sys.err_secret_missing")
+    options = json.dumps({key: str(form.get(key)) for key, allowed in spec.get("options", {}).items() if form.get(key) in allowed})
     if current:
-        conn.execute("UPDATE accesses SET address=?, port=?, username=?, secret=?, changed_at=datetime('now') "
-                     "WHERE system_id=? AND kind=?", (address, port, username, sealed, system_id, kind))
+        conn.execute("UPDATE accesses SET address=?, port=?, username=?, secret=?, options=?, changed_at=datetime('now') "
+                     "WHERE system_id=? AND kind=?", (address, port, username, sealed, options, system_id, kind))
     else:
-        conn.execute("INSERT INTO accesses (system_id, kind, address, port, username, secret) VALUES (?,?,?,?,?,?)",
-                     (system_id, kind, address, port, username, sealed))
+        conn.execute("INSERT INTO accesses (system_id, kind, address, port, username, secret, options) VALUES (?,?,?,?,?,?,?)",
+                     (system_id, kind, address, port, username, sealed, options))
 
 
 def delete_access(conn, system_id, kind):
@@ -209,7 +215,3 @@ def count_with(conn, kind):
 def counts(conn):
     return {"systems": conn.execute("SELECT COUNT(*) FROM systems").fetchone()[0],
             "groups": conn.execute("SELECT COUNT(*) FROM system_groups").fetchone()[0]}
-
-
-# Kennzahl auf der Kachel des Moduls IPMI: wie viele Systeme einen Zugang zum BMC haben
-modules.SUMMARIES["ipmi"] = lambda conn, user, t: [(t("sys.sum_bmc"), count_with(conn, "bmc"))]

@@ -130,10 +130,54 @@ CREATE TABLE backup_runs (
 CREATE INDEX idx_backup_runs_user ON backup_runs(user_id);
 """
 
+# Schritt 3: Stand der BMC, Ereignisse der Geräte, Messwerte mit Verlauf (Etappe E2)
+V3 = """
+-- Der letzte Stand je System: was die jüngste Abfrage des BMC ergeben hat. ok = 0: Der BMC hat nicht geantwortet;
+-- data hält dann den letzten bekannten Stand.
+CREATE TABLE bmc_state (
+    system_id    INTEGER PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+    checked_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    ok           INTEGER NOT NULL DEFAULT 0,
+    error        TEXT NOT NULL DEFAULT '',
+    power        TEXT NOT NULL DEFAULT '',      -- 'on', 'off' oder leer (unbekannt)
+    health       TEXT NOT NULL DEFAULT '',      -- 'ok', 'warning', 'critical' oder leer
+    watts        INTEGER,                       -- Stromaufnahme, wenn das Gerät sie nennt
+    data         TEXT NOT NULL DEFAULT '{}',    -- Sensoren, Gehäuse, Ursachen als JSON
+    read_at      TEXT,                          -- wann data zuletzt gelesen wurde
+    inventory    TEXT NOT NULL DEFAULT '{}',    -- BMC und Hardware (Typ, Seriennummern) als JSON
+    inventory_at TEXT,
+    events_at    TEXT
+);
+
+-- Ereignisprotokoll des Geräts (SEL). at ist die Uhr des BMC, leer, wenn sie nicht gestellt war.
+CREATE TABLE bmc_events (
+    id        INTEGER PRIMARY KEY,
+    system_id INTEGER NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    record    TEXT NOT NULL,
+    at        TEXT NOT NULL DEFAULT '',
+    sensor    TEXT NOT NULL DEFAULT '',
+    event     TEXT NOT NULL DEFAULT '',
+    direction TEXT NOT NULL DEFAULT '',
+    seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (system_id, record, at, sensor, event, direction)
+);
+
+-- Messwerte. res = 0: jede Messung; 300 und 3600: Mittel über fünf Minuten und über eine Stunde.
+-- at ist der Zeitpunkt in Sekunden seit 1970 (bei Mitteln der Beginn des Abschnitts).
+CREATE TABLE samples (
+    system_id INTEGER NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    metric    TEXT NOT NULL,
+    res       INTEGER NOT NULL,
+    at        INTEGER NOT NULL,
+    value     REAL NOT NULL,
+    PRIMARY KEY (system_id, metric, res, at)
+) WITHOUT ROWID;
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2]
+MIGRATIONS = [V1, V2, V3]
 
 
 def connect():

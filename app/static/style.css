@@ -165,6 +165,32 @@ pre.log { margin: 0; padding: .8rem 1rem; background: var(--bg); border: 1px sol
 .card + .hint { margin: .8rem 0 1.2rem; }
 @media (max-width: 640px) { .row4 { grid-template-columns: 1fr 1fr; } .filters { grid-template-columns: 1fr 1fr; } .filters .filter-actions { grid-column: 1 / -1; } .actions.left, .actions.between { flex-wrap: wrap; } }
 
+/* IPMI */
+.tag.level-ok { background: color-mix(in srgb, var(--pos) 14%, transparent); color: var(--pos); }
+.tag.level-warning { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.tag.level-critical, .tag.level-down { background: color-mix(in srgb, var(--neg) 14%, transparent); color: var(--neg); }
+.tag.level-pending { background: var(--bg); color: var(--muted); }
+.card.tile.state-critical, .card.tile.state-down { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
+.card.tile.state-warning { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.kv b .sub { font-weight: 400; }
+.neg { color: var(--neg); }
+.card-head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
+.card-head h2 { margin: 0; }
+.chart-tools { display: flex; gap: .5rem; align-items: center; }
+.chart-tools select { margin: 0; width: auto; padding: .3rem .5rem; }
+svg.chart { display: block; width: 100%; height: auto; }
+svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+svg.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+svg.chart .dot { fill: var(--accent); }
+svg.chart .limit { stroke-width: 1; stroke-dasharray: 5 4; }
+svg.chart .limit.warn { stroke: var(--warn); }
+svg.chart .limit.crit { stroke: var(--neg); }
+svg.chart text { fill: var(--muted); font-size: 11px; }
+details.card > summary { cursor: pointer; font-weight: 600; }
+details.card[open] > summary { margin-bottom: .4rem; }
+.narrow-field { max-width: 320px; }
+h1 .tag { vertical-align: middle; font-size: .75rem; }
+
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }
 ol.steps li { margin-bottom: 1rem; }

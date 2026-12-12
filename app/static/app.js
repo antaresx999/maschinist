@@ -28,3 +28,12 @@ document.addEventListener("click", (e) => {
   });
 });
 
+// Aufklappbare Bereiche merken sich, ob sie offen waren (in diesem Browser).
+document.querySelectorAll("details[data-remember]").forEach((box) => {
+  const key = "offen-" + box.dataset.remember;
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored !== null) box.open = stored === "1";
+  } catch (e) { /* ohne Speicher gilt die Vorgabe */ }
+  box.addEventListener("toggle", () => { try { localStorage.setItem(key, box.open ? "1" : "0"); } catch (e) { /* dito */ } });
+});

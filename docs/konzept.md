@@ -52,6 +52,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 4 | **Kein Einlesen von Dateien, keine SMB-Freigabe** (R7 stammt aus der Vorlage des Haushaltsbuchs). Vorlagen für Anwendungen lassen sich im Browser als Datei aus- und einlesen | 2026-12-12 |
 | 5 | Maschinist bekommt neben der Textkonsole eine **grafische Konsole im Browser** (Bild, Tastatur, Maus), als eigene Etappe nach der Textkonsole. Grund: Die Konsole in der Oberfläche von Supermicro ist umständlich und läuft nicht in Firefox | 2026-12-12 |
 | 6 | **Eigenständig**, Technik wie Fünfliber: Python, FastAPI, SQLite, Seiten vom Server, systemd. Das Gerüst (Anmeldung, Benutzer, Rechte, Sprachen, zweiter Faktor, Installer, CI) ist von dort übernommen – gleiche Lizenz, gleicher Autor, erprobt auf x64 und ARM | 2026-12-12 |
+| 7 | IPMI läuft über das Programm **`ipmitool`**, nicht über eine Python-Bibliothek. Gründe: Es ist das Programm, mit dem die Hersteller ihre Geräte beschreiben; jeder Aufruf lässt sich auf der Befehlszeile nachstellen, wenn ein Gerät anders antwortet als erwartet; Debian liefert es für x64 und ARM. Die Bibliothek `pyghmi` wäre der andere Weg gewesen – ihr nachgestellter BMC kennt aber weder Sensoren noch Ereignisse, und ihr Verhalten an Supermicro-Platinen liess sich hier nicht prüfen. Die Anbindung steckt in einer Datei (`app/ipmi.py`) und lässt sich tauschen | 2026-12-12 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -121,6 +122,14 @@ Maschinist hält die Schlüssel zu allen Servern. Darum gilt von der ersten Etap
   verschlüsselt die Sitzung, hat aber bekannte Schwächen, die sich nicht wegkonfigurieren lassen.
 
 ### Modul 1: IPMI
+
+**Stand (E2).** Gebaut ist das Lesen: Jede Minute fragt Maschinist jeden BMC ab – Stromzustand, Sensoren mit
+Grenzwerten, Zustand der Netzteile, Stromaufnahme; alle zehn Minuten das Ereignisprotokoll, alle sechs Stunden Typ,
+Seriennummern und Firmware. Je System läuft höchstens eine Abfrage zugleich, neben dem Zeitgeber her. Antwortet ein
+BMC nicht, bleibt sein letzter Stand stehen und ist als solcher bezeichnet. Der Gesamtzustand eines Systems folgt
+den Grenzwerten, die der BMC selbst führt (Warnung, kritisch), dem Gehäuse (Lüfter- oder Stromfehler) und dem Text
+zum Zustand der Netzteile. **An echten Geräten ist nichts davon geprüft:** Die Leser sind nach dem Aufbau der
+Ausgaben von ipmitool gebaut und gegen ein nachgestelltes ipmitool mit erfundenen Werten geprüft (offene Frage 14).
 
 **Was IPMI liefert – und was nicht.** Der BMC misst die Hardware: Temperaturen, Lüfterdrehzahlen, Spannungen,
 Zustand der Netzteile, je nach Platine die Stromaufnahme. Er führt ein Ereignisprotokoll (Speicherfehler,
@@ -264,9 +273,9 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 
 | Etappe | Inhalt | Stand |
 |---|---|---|
-| E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0); Installer und CI laufen erst mit dem Upload auf GitHub |
+| E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0) |
 | E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
-| E2 | IPMI lesen: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | offen |
+| E2 | IPMI lesen: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.3.0), gegen einen nachgestellten BMC geprüft; an echten Geräten noch nicht |
 | E3 | IPMI schalten und einstellen: ein, aus, Reset, Startgerät, Lampe; Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart | offen |
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
@@ -314,7 +323,8 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
 | 8 | Synology: Sollen Updates von DSM angestossen werden oder nur gemeldet? Was SNMP und die Schnittstelle von DSM an diesem Modell liefern, ist am Gerät zu prüfen | E9 |
 | 9 | Rechte feiner als je Modul – je Gruppe von Systemen (etwa: darf nur die Testserver schalten)? | E1 |
-| 10 | Wahl der Bibliotheken: vorgesehen sind `pyghmi` (IPMI, bringt einen nachgestellten BMC für Tests mit), `asyncssh` (SSH) und `pysnmp` (SNMP) – alle ohne eigenen Maschinencode. Bewährt sich `pyghmi` an den echten Platinen nicht, ist `ipmitool` aus Debian der zweite Weg. Zu prüfen am Anfang der jeweiligen Etappe | E2, E7, E9 |
+| 10 | Wahl der Bibliotheken: vorgesehen sind `asyncssh` (SSH) und `pysnmp` (SNMP) – beide ohne eigenen Maschinencode. Zu prüfen am Anfang der jeweiligen Etappe. Für IPMI siehe Entscheid 7 | E7, E9 |
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
 | 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |
+| 14 | IPMI an echten Geräten prüfen: ob `ipmitool` die drei Supermicro-Platinen so beantwortet, wie die Leser es erwarten (Namen und Zustände der Sensoren, Text zum Zustand der Netzteile, Stromaufnahme über DCMI, Ereignisprotokoll); wie lange eine Abfrage dauert (davon hängt ab, ob die Minute als Takt hält oder ein Zwischenspeicher für die Sensorbeschreibungen nötig ist); ob die Rolle «Operator» genügt. Für die Tests wäre ein echter Mitschnitt der Ausgaben wertvoll – Seriennummern darin ersetzt | E2 |

@@ -1,0 +1,196 @@
+"""Stand der BMC: abfragen, festhalten, für die Seiten aufbereiten.
+
+Der Zeitgeber fragt jeden BMC regelmässig ab (``config.IPMI_SECONDS``). Eine Abfrage läuft neben dem Zeitgeber her,
+je System höchstens eine zugleich: Ein Gerät, das langsam oder gar nicht antwortet, hält die anderen nicht auf.
+Während der Abfrage ist keine Verbindung zur Datenbank offen.
+"""
+import json
+import logging
+import threading
+import time
+
+from . import config, db, ipmi, metrics, modules, systems, tasks, vault
+
+log = logging.getLogger("maschinist.bmc")
+
+EVENTS_EVERY = 600          # Ereignisprotokoll des Geräts: alle zehn Minuten
+INVENTORY_EVERY = 6 * 3600  # Typ, Seriennummern, Firmware: alle sechs Stunden
+STALE = 5                   # nach so vielen Abfrage-Perioden ohne neuen Stand gilt er als veraltet
+PREFIX = "ipmi:"            # Vorspann der Messwerte dieses Moduls
+WATTS = PREFIX + "Stromaufnahme"
+GROUPS = ("temperature", "fan", "voltage", "current", "power", "other")      # Arten von Sensoren mit Messwert
+
+_busy, _lock = set(), threading.Lock()
+
+
+def targets(conn):
+    """Alle Systeme mit Zugang zum BMC."""
+    return [r[0] for r in conn.execute("SELECT system_id FROM accesses WHERE kind='bmc' ORDER BY system_id")]
+
+
+def _age(conn, column, system_id):
+    row = conn.execute("SELECT strftime('%s','now') - strftime('%s', {}) FROM bmc_state WHERE system_id=?".format(column),
+                       (system_id,)).fetchone()
+    return row[0] if row and row[0] is not None else None
+
+
+def _failed(conn, system_id, text):
+    """Hält fest, dass die Abfrage gescheitert ist. Der letzte gelesene Stand bleibt daneben stehen."""
+    conn.execute("INSERT INTO bmc_state (system_id, ok, error) VALUES (?, 0, ?) ON CONFLICT(system_id) DO UPDATE SET "
+                 "checked_at=datetime('now'), ok=0, error=excluded.error", (system_id, text[:500]))
+    return False
+
+
+def poll(system_id, force=False):
+    """Fragt den BMC eines Systems ab und hält den Stand fest. Gibt zurück, ob er geantwortet hat (None: kein Zugang
+    oder es läuft schon eine Abfrage)."""
+    with _lock:
+        if system_id in _busy:
+            return None
+        _busy.add(system_id)
+    try:
+        with db.get() as conn:
+            access = systems.accesses(conn, system_id).get("bmc")
+            if not access:
+                return None
+            access["options"] = json.loads(access.get("options") or "{}")
+            events_age, inventory_age = _age(conn, "events_at", system_id), _age(conn, "inventory_at", system_id)
+            try:
+                secret = systems.secret_of(conn, system_id, "bmc")
+            except vault.VaultError as exc:       # etwa nach einer Wiederherstellung ohne den passenden Schlüssel
+                return _failed(conn, system_id, str(exc))
+        try:
+            chassis = ipmi.chassis(access, secret)
+            sensors = ipmi.with_supplies(ipmi.sensors(access, secret), ipmi.supplies(access, secret))
+            watts = ipmi.power_watts(access, secret)
+            events = ipmi.events(access, secret) if force or events_age is None or events_age >= EVENTS_EVERY else None
+            inventory = ipmi.inventory(access, secret) if force or inventory_age is None or inventory_age >= INVENTORY_EVERY else None
+        except ipmi.IpmiError as exc:
+            with db.get() as conn:
+                return _failed(conn, system_id, str(exc))
+        level, causes = ipmi.health(sensors, chassis)
+        power = chassis.get("System Power", "").lower()
+        data = json.dumps({"sensors": sensors, "chassis": chassis, "causes": causes})
+        with db.get() as conn:
+            if not conn.execute("SELECT 1 FROM systems WHERE id=?", (system_id,)).fetchone():
+                return None                       # inzwischen gelöscht
+            conn.execute(
+                "INSERT INTO bmc_state (system_id, ok, error, power, health, watts, data, read_at) "
+                "VALUES (?, 1, '', ?, ?, ?, ?, datetime('now')) ON CONFLICT(system_id) DO UPDATE SET "
+                "checked_at=datetime('now'), ok=1, error='', power=excluded.power, health=excluded.health, "
+                "watts=excluded.watts, data=excluded.data, read_at=excluded.read_at",
+                (system_id, power if power in ("on", "off") else "", level, watts, data))
+            values = {PREFIX + s["name"]: s["value"] for s in sensors if s["kind"] in GROUPS}
+            values[WATTS] = watts
+            metrics.store(conn, system_id, values)
+            if events is not None:
+                conn.executemany(
+                    "INSERT OR IGNORE INTO bmc_events (system_id, record, at, sensor, event, direction) VALUES (?,?,?,?,?,?)",
+                    [(system_id, e["record"], e["at"], e["sensor"], e["event"], e["direction"]) for e in events])
+                conn.execute("UPDATE bmc_state SET events_at=datetime('now') WHERE system_id=?", (system_id,))
+            if inventory is not None:
+                conn.execute("UPDATE bmc_state SET inventory=?, inventory_at=datetime('now') WHERE system_id=?",
+                             (json.dumps(inventory), system_id))
+        return True
+    finally:
+        with _lock:
+            _busy.discard(system_id)
+
+
+def poll_all():
+    with db.get() as conn:
+        ids = targets(conn)
+    for system_id in ids:
+        tasks.spawn(poll, system_id)
+    return ids
+
+
+if config.IPMI_SECONDS > 0:
+    tasks.every(config.IPMI_SECONDS, "ipmi")(poll_all)
+
+
+def forget(conn, system_id):
+    """Der Zugang ist weg: Der Stand gilt nicht mehr. Messwerte und Ereignisse bleiben als Verlauf."""
+    conn.execute("DELETE FROM bmc_state WHERE system_id=?", (system_id,))
+
+
+# --------------------------------------------------------------------------- #
+# Für die Seiten
+# --------------------------------------------------------------------------- #
+
+def _shape(row):
+    """Eine Zeile aus bmc_state samt System -> Angaben für die Seiten."""
+    data = json.loads(row.pop("data") or "{}")
+    row["sensors"] = data.get("sensors", [])
+    row["chassis"] = data.get("chassis", {})
+    row["causes"] = data.get("causes", [])
+    row["inventory"] = json.loads(row.get("inventory") or "{}")
+    limit = max(config.IPMI_SECONDS, 60) * STALE
+    row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > limit
+    # Gesamtzustand für Anzeige und Zählung: keine Antwort wiegt schwerer als jeder Sensor
+    if row["checked_at"] is None:
+        row["level"] = "pending"
+    elif not row["ok"]:
+        row["level"] = "down"
+    else:
+        row["level"] = row["health"] or "ok"
+    return row
+
+
+SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS bmc_address, "
+          "b.checked_at, b.ok, b.error, b.power, b.health, b.watts, b.data, b.read_at, b.inventory, b.inventory_at, b.events_at, "
+          "strftime('%s','now') - strftime('%s', b.checked_at) AS age "
+          "FROM systems s JOIN accesses a ON a.system_id=s.id AND a.kind='bmc' "
+          "LEFT JOIN system_groups g ON g.id=s.group_id LEFT JOIN bmc_state b ON b.system_id=s.id ")
+
+
+def overview(conn):
+    """Alle Systeme mit BMC samt Stand, nach Gruppe und Name."""
+    rows = db.all_(conn, SELECT + "ORDER BY g.sort IS NULL, g.sort, g.name COLLATE NOCASE, s.name COLLATE NOCASE")
+    return [_shape(r) for r in rows]
+
+
+def state(conn, system_id):
+    row = db.one(conn, SELECT + "WHERE s.id=?", (system_id,))
+    return _shape(row) if row else None
+
+
+def highlights(entry):
+    """Die paar Werte für die Kachel: wärmste Temperatur, langsamster Lüfter."""
+    temps = [s for s in entry["sensors"] if s["kind"] == "temperature" and s["value"] is not None]
+    fans = [s for s in entry["sensors"] if s["kind"] == "fan" and s["value"] is not None]
+    return {"hottest": max(temps, key=lambda s: s["value"]) if temps else None,
+            "slowest": min(fans, key=lambda s: s["value"]) if fans else None, "fans": len(fans)}
+
+
+def grouped_sensors(entry):
+    """Sensoren mit Messwert nach Art, dazu die mit Zuständen und die ohne Wert."""
+    analog = {kind: [s for s in entry["sensors"] if s["kind"] == kind and s["value"] is not None] for kind in GROUPS}
+    return {"analog": {k: v for k, v in analog.items() if v},
+            "supplies": [s for s in entry["sensors"] if s["kind"] == "supply"],
+            "discrete": [s for s in entry["sensors"] if s["kind"] == "discrete" and s["status"] != "na"],
+            "absent": [s for s in entry["sensors"] if s["status"] == "na" and s["kind"] != "supply"]}
+
+
+def events(conn, system_id, limit=50):
+    """Ereignisse des Geräts, die jüngsten zuerst (solche ohne Zeit zuletzt)."""
+    return db.all_(conn, "SELECT * FROM bmc_events WHERE system_id=? ORDER BY at='' , at DESC, id DESC LIMIT ?", (system_id, limit))
+
+
+def counts(conn):
+    entries = overview(conn)
+    return {"total": len(entries), "trouble": sum(1 for e in entries if e["level"] in ("warning", "critical")),
+            "down": sum(1 for e in entries if e["level"] == "down")}
+
+
+def _summary(conn, user, t):
+    found = counts(conn)
+    figures = [(t("ipmi.sum_systems"), found["total"])]
+    if found["trouble"]:
+        figures.append((t("ipmi.sum_trouble"), found["trouble"]))
+    if found["down"]:
+        figures.append((t("ipmi.sum_down"), found["down"]))
+    return figures
+
+
+modules.SUMMARIES["ipmi"] = _summary
