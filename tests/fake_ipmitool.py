@@ -10,7 +10,9 @@ sind erfunden. Stellschrauben über die Umgebung:
   FAKE_IPMI_PSU=1                ein Netzteil ist ausgefallen
   FAKE_IPMI_NOPOWER=1            das Netzteil misst die Stromaufnahme nicht
   FAKE_IPMI_LOG=<Datei>          schreibt jeden Aufruf (ohne Passwort) in diese Datei
+  FAKE_IPMI_STATE=<Datei>        merkt sich darin, was geschaltet wurde (Strom, Startgerät, Lampe)
 """
+import json
 import os
 import sys
 
@@ -146,6 +148,37 @@ def main():
     if os.environ.get("FAKE_IPMI_FAIL") == command:
         fail("DCMI request failed because: Insufficient privilege level (d4)" if command == "dcmi" else "Get Device ID command failed")
     hot, off = bool(os.environ.get("FAKE_IPMI_HOT")), bool(os.environ.get("FAKE_IPMI_OFF"))
+    # Was geschaltet wurde, merkt sich der nachgestellte BMC in einer Datei – wie ein echter über den Aufruf hinaus.
+    memory = os.environ.get("FAKE_IPMI_STATE")
+    state = {}
+    if memory and os.path.exists(memory):
+        with open(memory, encoding="utf-8") as fh:
+            state = json.load(fh)
+    off = state.get("power", "off" if off else "on") == "off"
+
+    def remember(**changes):
+        state.update(changes)
+        if memory:
+            with open(memory, "w", encoding="utf-8") as fh:
+                json.dump(state, fh)
+
+    if rest[:2] == ["chassis", "power"] and len(rest) == 3:
+        words = {"on": "Up/On", "off": "Down/Off", "soft": "Soft", "reset": "Reset", "cycle": "Cycle"}
+        if rest[2] not in words:
+            fail("Invalid chassis power command: " + rest[2])
+        if options.get("-L") == "USER":
+            fail("Set Chassis Power Control to {} failed: Insufficient privilege level".format(words[rest[2]]))
+        remember(power="off" if rest[2] in ("off", "soft") else "on")
+        print("Chassis Power Control: " + words[rest[2]])
+        return
+    if rest[:2] == ["chassis", "bootdev"] and len(rest) in (3, 4):
+        remember(boot=rest[2], efi=rest[3:] == ["options=efiboot"])
+        print("Set Boot Device to " + rest[2])
+        return
+    if rest[:2] == ["chassis", "identify"] and len(rest) == 3:
+        remember(led=rest[2] != "0")
+        print("Chassis identify interval: " + ("off" if rest[2] == "0" else rest[2] + " seconds"))
+        return
     if rest == ["sensor"]:
         if off:
             sys.stdout.write(SENSORS.format(cpu="na    ", cpu_state="na", fan="na      ", fan_state="na"))

@@ -1,3 +1,3 @@
 """Maschinist – Überwachung und Fernwartung für die eigenen Server."""
 
-RELEASE = "0.4.0"
+RELEASE = "0.5.1"

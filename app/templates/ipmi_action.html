@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ t('ipmi.act_' ~ action) }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/ipmi">{{ t('mod.ipmi.name') }}</a> › <a href="/ipmi/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head"><h1>{{ t('ipmi.act_' ~ action) }}: {{ entry.name }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ t(error) }}</div>{% endif %}
+<form class="card narrow {{ 'danger-zone' if dangerous }}" method="post" action="/ipmi/{{ entry.id }}/schalten">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aktion" value="{{ action }}">
+  <p>{{ t('ipmi.act_text_' ~ action) }}</p>
+  <div class="kv">
+    <span>{{ t('audit.system') }}</span><b>{{ entry.name }}</b>
+    <span>BMC</span><b class="mono">{{ entry.bmc_address }}</b>
+    <span>{{ t('ipmi.state') }}</span><b>{{ t('ipmi.power_' ~ entry.power) if entry.power else '–' }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</b>
+  </div>
+  {% if dangerous %}
+  <label>{{ t('ipmi.act_type_name', name=entry.name) }}<input name="name" required autocomplete="off" autocapitalize="none" spellcheck="false" autofocus></label>
+  {% endif %}
+  <p class="hint">{{ t('ipmi.act_logged') }}</p>
+  <div class="actions">
+    <a class="btn" href="/ipmi/{{ entry.id }}">{{ t('users.cancel') }}</a>
+    <button class="btn {{ 'danger' if dangerous else 'primary' }}">{{ t('ipmi.act_send') }}</button>
+  </div>
+</form>
+{% endblock %}

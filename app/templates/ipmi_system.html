@@ -20,6 +20,48 @@
 {% endif %}
 {% if entry.causes and entry.ok %}<p class="notice warn">{{ t('ipmi.causes') }}: {{ entry.causes|join(', ') }}</p>{% endif %}
 
+{% if can_write %}
+<div class="card" id="schalten">
+  <h2>{{ t('ipmi.act_title') }}</h2>
+  {% if entry.can.power %}
+  <div class="actions left">
+    {% for a in entry.can.power %}<a class="btn {{ 'danger' if a in dangerous }}" href="/ipmi/{{ entry.id }}/schalten?aktion={{ a }}">{{ t('ipmi.act_' ~ a) }}</a>{% endfor %}
+  </div>
+  <p class="hint">{{ t('ipmi.act_hint') }}</p>
+  <form class="section-form" method="post" action="/ipmi/{{ entry.id }}/start">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row3">
+      <label>{{ t('ipmi.boot_title') }}
+        <select name="geraet">{% for d in boot_devices %}<option value="{{ d }}"{{ ' selected' if entry.boot == d }}>{{ t('ipmi.boot_' ~ d) }}</option>{% endfor %}</select>
+      </label>
+      <label>{{ t('ipmi.boot_mode') }}
+        <select name="modus"><option value="uefi">{{ t('ipmi.boot_uefi') }}</option><option value="legacy">{{ t('ipmi.boot_legacy') }}</option></select>
+      </label>
+      <div class="filter-actions"><button class="btn">{{ t('ipmi.boot_set') }}</button></div>
+    </div>
+    <p class="hint">{{ t('ipmi.boot_hint') }}{% if entry.boot and entry.boot != 'none' %} {{ t('ipmi.boot_now', device=t('ipmi.boot_' ~ entry.boot)) }}{% endif %}</p>
+  </form>
+  <div class="section-form">
+    <form class="actions left" method="post" action="/ipmi/{{ entry.id }}/lampe">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <span class="sub">{{ t('ipmi.led_title') }}{% if entry.led %} · <b>{{ t('ipmi.led_lit') }}</b>{% endif %}</span>
+      <button class="btn sm" name="an" value="1">{{ t('ipmi.led_on') }}</button>
+      <button class="btn sm" name="an" value="0">{{ t('ipmi.led_off') }}</button>
+    </form>
+    {% if entry.protocol == 'ipmi' %}<p class="hint">{{ t('ipmi.led_ipmi_hint') }}</p>{% endif %}
+  </div>
+  {% if entry.can.rearm %}
+  <form class="section-form" method="post" action="/ipmi/{{ entry.id }}/gehaeuse" data-confirm="{{ t('ipmi.rearm_confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="actions left"><button class="btn">{{ t('ipmi.rearm') }}</button></div>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="muted">{{ t('ipmi.act_unknown') }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if known %}
 <div class="card">
   <div class="card-head">

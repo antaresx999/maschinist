@@ -39,6 +39,9 @@ class FakeBmc:
         self.folder, self.port = folder, port
         self.users = {USER: PASSWORD}
         self.hot = self.off = self.psu_bad = self.no_power = self.intrusion = self.forbidden = self.garbage = False
+        self.readonly = self.led = False
+        self.boot = {"BootSourceOverrideEnabled": "Disabled", "BootSourceOverrideMode": "Legacy", "BootSourceOverrideTarget": "None"}
+        self.writes = []            # die Eingriffe, die angekommen sind: (Art, Adresse, Inhalt)
         self.requests = []          # die Adressen der Anfragen, die angemeldet angekommen sind
         self.attempts = 0           # alle Anfragen, auch abgewiesene
         self.server = self.thread = None
@@ -66,7 +69,13 @@ class FakeBmc:
                 "PowerState": "On" if on else "Off", "Status": {"State": "Enabled", "Health": verdict}, "Manufacturer": "Supermicro",
                 "Model": "SYS-0000M-MUSTER", "SerialNumber": "S000000MUSTER02", "BiosVersion": "9.9", "IndicatorLED": "Off",
                 "ProcessorSummary": {"Count": 2, "Model": "Muster-Prozessor"}, "MemorySummary": {"TotalSystemMemoryGiB": 64},
-                "LogServices": {"@odata.id": "/redfish/v1/Systems/1/LogServices"}},
+                "LogServices": {"@odata.id": "/redfish/v1/Systems/1/LogServices"}, "LocationIndicatorActive": self.led,
+                "Boot": dict(self.boot, **{"BootSourceOverrideTarget@Redfish.AllowableValues": ["None", "Pxe", "Cd", "Hdd", "BiosSetup"]}),
+                # wie bei echter Firmware gesehen: zwei Namen ohne Trennung, «PowerCycle» fehlt
+                "Actions": {"#ComputerSystem.Reset": {
+                    "target": "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset",
+                    "ResetType@Redfish.AllowableValues": ["On", "ForceOff", "GracefulShutdownGracefulRestart", "ForceRestart", "Nmi",
+                                                          "ForceOn"]}}},
             "/redfish/v1/Chassis/1": {
                 "Model": "X00MUSTER-R", "PartNumber": "CSE-000MUSTER-R", "SerialNumber": "C0000MUSTER002", "Manufacturer": "Supermicro",
                 "PowerState": "On" if on else "Off", "Status": {"State": "Enabled", "Health": verdict, "HealthRollup": verdict},
@@ -129,6 +138,44 @@ class FakeBmc:
                     return self.reply(200, b"<html>das ist kein JSON</html>")
                 page = bmc.pages().get(self.path)
                 return self.reply(200, page) if page is not None else self.reply(404, {"error": "not found"})
+
+            def write(self, method):
+                bmc.attempts += 1
+                try:
+                    user, _, password = base64.b64decode(self.headers.get("Authorization", "")[6:]).decode("utf-8").partition(":")
+                except ValueError:
+                    user = password = ""
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                if bmc.users.get(user) != password or not user:
+                    return self.reply(401, {"error": "unauthorized"})
+                if bmc.forbidden or bmc.readonly:
+                    return self.reply(403, {"error": "forbidden"})
+                bmc.writes.append((method, self.path, body))
+                refuse = lambda text: self.reply(400, {"error": {"@Message.ExtendedInfo": [{"Message": text}]}})    # noqa: E731
+                if method == "POST" and self.path == "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset":
+                    kind = body.get("ResetType")
+                    if kind not in ("On", "ForceOn", "ForceOff", "GracefulShutdown", "GracefulRestart", "ForceRestart", "Nmi"):
+                        return refuse("The value {} for the property ResetType is not in the list of acceptable values.".format(kind))
+                    bmc.off = kind in ("ForceOff", "GracefulShutdown")
+                    return self.reply(200, {"Success": {"Message": "Successfully Completed Request"}})
+                if method == "PATCH" and self.path == "/redfish/v1/Systems/1":
+                    if "Boot" in body:
+                        bmc.boot.update(body["Boot"])
+                    if "LocationIndicatorActive" in body:
+                        bmc.led = bool(body["LocationIndicatorActive"])
+                    return self.reply(200, {})
+                if method == "PATCH" and self.path == "/redfish/v1/Chassis/1":
+                    if (body.get("PhysicalSecurity") or {}).get("IntrusionSensor") == "Normal":
+                        bmc.intrusion = False
+                    return self.reply(200, {})
+                return self.reply(405, {"error": "method not allowed"})
+
+            def do_POST(self):
+                return self.write("POST")
+
+            def do_PATCH(self):
+                return self.write("PATCH")
 
         cert_file, key_file = make_certificate(self.folder, name)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

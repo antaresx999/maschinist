@@ -162,7 +162,15 @@ darum beides zusammen: Hardware vom BMC, Auslastung über SSH (Modul 2). Fehlt e
 **Kennzahlen.** Je Server: Zustand (in Ordnung, Warnung, kritisch), ein oder aus, Temperaturen, Lüfter, Netzteile,
 Stromaufnahme, die letzten Ereignisse; jeder Wert mit Verlauf. Die Grenzwerte liefert der BMC mit.
 
-**Schalten.** Einschalten, sanft herunterfahren (wie ein Druck auf den Knopf), hart ausschalten, Reset, aus und
+**Schalten (E3, Teil 1 gebaut).** Wer am Modul das Recht «schreiben» hat, schaltet den Server von der Seite des
+Systems aus. Jeder Befehl geht über eine eigene Seite, die sagt, was er bewirkt; was den Server anhält
+(herunterfahren, aus, Reset, aus und wieder ein), verlangt dort den eingetippten Namen des Systems. Jeder Befehl
+steht im Protokoll – auch der, den der BMC nicht annimmt, mit dessen Grund. Angeboten wird nur, was der BMC auf
+dem gewählten Weg kann: Über Redfish fehlt bei den geprüften Geräten «aus und wieder ein». Über Redfish lässt
+sich zusätzlich der Gehäusekontakt zurücksetzen. Ein Befehl geht nie zweimal hinaus, auch wenn die Verbindung
+abbricht. **An echten Geräten ist das Schalten noch nicht geprüft** (offene Frage 4).
+
+Einschalten, sanft herunterfahren (wie ein Druck auf den Knopf), hart ausschalten, Reset, aus und
 wieder ein. Startgerät für den nächsten Start wählen (Platte, Netzwerk, BIOS-Einstellungen). Die Lampe zum
 Auffinden im Schrank ein- und ausschalten.
 
@@ -298,7 +306,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0) |
 | E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
 | E2 | BMC lesen über IPMI oder Redfish: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.4.0); an Platinen der Baureihen X12 und X13 geprüft, Rest siehe Frage 14 |
-| E3 | IPMI schalten und einstellen: ein, aus, Reset, Startgerät, Lampe; Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart | offen |
+| E3 | BMC schalten und einstellen. Teil 1: ein, herunterfahren, aus, Reset, Startgerät, Lampe, Gehäusekontakt – über IPMI und Redfish. Teil 2: Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart, Ereignisprotokoll leeren | Teil 1 gebaut (0.5.1), nur gegen nachgestellte BMC geprüft; Teil 2 offen |
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | offen |

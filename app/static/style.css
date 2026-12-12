@@ -63,9 +63,7 @@ h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
 .langs button { background: none; border: 0; font: inherit; color: var(--muted); padding: .2rem .45rem; border-radius: 6px; cursor: pointer; }
 .langs button:hover { color: var(--text); background: var(--card); }
 .langs button.on { color: var(--accent); font-weight: 600; }
-.flash { max-width: calc(var(--page-width) - 2rem); margin: 1rem auto 0; padding: .7rem 1rem; border-radius: 10px; width: calc(100% - 2rem); }
-.flash-ok { background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
-.flash-error, .alert { background: color-mix(in srgb, var(--neg) 12%, var(--card)); color: var(--neg); border: 1px solid color-mix(in srgb, var(--neg) 30%, transparent); }
+.alert { background: color-mix(in srgb, var(--neg) 12%, var(--card)); color: var(--neg); border: 1px solid color-mix(in srgb, var(--neg) 30%, transparent); }
 .alert { padding: .65rem .9rem; border-radius: 10px; margin: 0 0 1rem; }
 
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
@@ -190,6 +188,24 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 details.card[open] > summary { margin-bottom: .4rem; }
 .narrow-field { max-width: 320px; }
 h1 .tag { vertical-align: middle; font-size: .75rem; }
+
+.row3 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 0 1rem; align-items: end; max-width: 760px; }
+.actions.left .sub { align-self: center; }
+@media (max-width: 640px) { .row3 { grid-template-columns: 1fr; } }
+
+/* Springt die Seite zu einer Karte (nach einem Befehl), bleibt deren Titel unter der Kopfzeile sichtbar */
+.card[id] { scroll-margin-top: 5rem; }
+
+/* Rückmeldungen: Einblendung unten in der Mitte, über der Seite */
+.toasts { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; justify-items: center; width: max-content; max-width: min(720px, calc(100vw - 24px)); }
+.toast { display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 11px; background: var(--text); color: var(--bg); box-shadow: 0 6px 24px rgba(0,0,0,.25); animation: rise .18s ease-out; }
+.toast span { min-width: 0; overflow-wrap: anywhere; }
+.toast.error { background: var(--neg); color: #fff; }
+.toast button.x { flex: none; width: auto; min-height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .75; }
+.toast button.x:hover { opacity: 1; }
+.toast.leaving { opacity: 0; transition: opacity .25s; }
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }

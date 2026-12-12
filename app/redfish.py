@@ -75,26 +75,48 @@ class Session:
             raise RedfishError("Der BMC zeigt ein anderes Zertifikat als bisher.", "cert")
         self.conn = conn
 
-    def get(self, path):
-        """Liest eine Seite und gibt sie als dict zurück. Wirft RedfishError."""
+    def _exchange(self, method, path, payload=None):
+        """Eine Anfrage, eine Antwort: (Status, Inhalt). Hat der BMC die Verbindung geschlossen, wird sie einmal neu
+        aufgebaut – aber nur vor dem Senden: Ein Eingriff geht nie zweimal hinaus."""
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = dict(self.headers, **({"Content-Type": "application/json"} if data is not None else {}))
         for attempt in (1, 2):
             if not self.conn:
                 self._connect()
             try:
-                self.conn.request("GET", path, headers=self.headers)
-                response = self.conn.getresponse()
-                body = response.read()
-                break
+                self.conn.request(method, path, body=data, headers=headers)
             except (http.client.HTTPException, OSError, ssl.SSLError) as exc:
-                self.close()                              # der BMC hat die Verbindung geschlossen: einmal neu aufbauen
+                self.close()
                 if attempt == 2:
                     raise RedfishError("Die Verbindung ist abgebrochen: {}".format(exc))
-        if response.status == 401:
+                continue
+            try:
+                response = self.conn.getresponse()
+                return response.status, response.read()
+            except (http.client.HTTPException, OSError, ssl.SSLError) as exc:
+                self.close()
+                if attempt == 2 or method != "GET":       # ob der Eingriff ankam, ist ungewiss: nicht wiederholen
+                    raise RedfishError("Die Verbindung ist abgebrochen: {}".format(exc))
+
+    def _refused(self, status):
+        if status == 401:
             raise RedfishError("Der BMC lehnt die Anmeldung ab (HTTP 401).", "password")
-        if response.status == 403:
+        if status == 403:
             raise RedfishError("Dem Benutzer fehlt am BMC das Recht dafür (HTTP 403).", "privilege")
-        if response.status != 200:
-            raise RedfishError("Der BMC antwortet auf {} mit HTTP {}.".format(path, response.status))
+
+    def send(self, method, path, payload):
+        """Ein Eingriff (POST oder PATCH). Wirft RedfishError mit den Worten des BMC, wenn er ihn nicht annimmt."""
+        status, body = self._exchange(method, path, payload)
+        self._refused(status)
+        if status not in (200, 201, 202, 204):
+            raise RedfishError("Der BMC nimmt das nicht an (HTTP {}). {}".format(status, _complaint(body)).strip())
+
+    def get(self, path):
+        """Liest eine Seite und gibt sie als dict zurück. Wirft RedfishError."""
+        status, body = self._exchange("GET", path)
+        self._refused(status)
+        if status != 200:
+            raise RedfishError("Der BMC antwortet auf {} mit HTTP {}.".format(path, status))
         try:
             data = json.loads(body.decode("utf-8"))
         except ValueError:
@@ -102,6 +124,16 @@ class Session:
         if not isinstance(data, dict):
             raise RedfishError("Der BMC antwortet auf {} mit etwas Unerwartetem.".format(path))
         return data
+
+
+def _complaint(body):
+    """Was der BMC zu einer abgewiesenen Anfrage sagt, in seinen Worten."""
+    try:
+        error = json.loads(body.decode("utf-8")).get("error") or {}
+    except (ValueError, AttributeError):
+        return ""
+    details = [d.get("Message") for d in error.get("@Message.ExtendedInfo") or [] if isinstance(d, dict) and d.get("Message")]
+    return " ".join(details)[:300] or str(error.get("message") or "")[:300]
 
 
 def _first(session, path):
@@ -218,6 +250,92 @@ def health(sensors, system, chassis):
 
 
 # --------------------------------------------------------------------------- #
+# Eingriffe
+# --------------------------------------------------------------------------- #
+
+# Art zu schalten -> wie sie bei Redfish heisst (der erste Name, den der BMC anbietet, gilt)
+RESET = {"on": ("On", "ForceOn"), "soft": ("GracefulShutdown",), "off": ("ForceOff",), "reset": ("ForceRestart",),
+         "cycle": ("PowerCycle",)}
+TARGETS = {"none": "None", "disk": "Hdd", "pxe": "Pxe", "cdrom": "Cd", "bios": "BiosSetup"}
+
+
+# Die Namen, die die Norm für das Schalten kennt – um zusammengeklebte wieder zu trennen
+KNOWN = ("On", "ForceOff", "GracefulShutdown", "GracefulRestart", "ForceRestart", "Nmi", "ForceOn", "PushPowerButton",
+         "PowerCycle", "Suspend", "Pause", "Resume")
+
+
+def _split(value):
+    """Zerlegt einen Wert, der aus mehreren bekannten Namen besteht, in diese – sonst None."""
+    if not value:
+        return []
+    for name in KNOWN:
+        if value.startswith(name):
+            rest = _split(value[len(name):])
+            if rest is not None:
+                return [name] + rest
+    return None
+
+
+def _reset(system):
+    return (system.get("Actions") or {}).get("#ComputerSystem.Reset") or {}
+
+
+def reset_name(system, action):
+    """Der Name, unter dem der BMC diese Art zu schalten anbietet – oder None.
+
+    Manche Firmware nennt zwei Namen ohne Trennung («GracefulShutdownGracefulRestart»); gemeint sind beide.
+    """
+    offered = _reset(system).get("ResetType@Redfish.AllowableValues") or []
+    meant = set()
+    for value in offered:
+        meant |= set(_split(value) or [value])
+    return next((name for name in RESET.get(action, ()) if name in meant), None)
+
+
+def abilities(system, chassis):
+    """Was sich an diesem BMC über Redfish tun lässt: {"power": [Arten], "rearm": Gehäusekontakt zurücksetzbar}."""
+    intrusion = (chassis.get("PhysicalSecurity") or {}).get("IntrusionSensor")
+    return {"power": [a for a in ipmi.POWER if reset_name(system, a)] if _reset(system).get("target") else [],
+            "rearm": bool(intrusion and intrusion != "Normal")}
+
+
+def power(access, secret, action):
+    with Session(access, secret) as session:
+        system = session.get(paths(session)["system"])
+        name = reset_name(system, action)
+        if not name:
+            raise RedfishError("Der BMC bietet diese Art zu schalten nicht an.")
+        session.send("POST", _reset(system)["target"], {"ResetType": name})
+        return name
+
+
+def bootdev(access, secret, device, uefi=True):
+    if device not in TARGETS:
+        raise RedfishError("Dieses Startgerät gibt es nicht.")
+    boot = {"BootSourceOverrideEnabled": "Disabled", "BootSourceOverrideTarget": "None"} if device == "none" else \
+        {"BootSourceOverrideEnabled": "Once", "BootSourceOverrideTarget": TARGETS[device],
+         "BootSourceOverrideMode": "UEFI" if uefi else "Legacy"}
+    with Session(access, secret) as session:
+        session.send("PATCH", paths(session)["system"], {"Boot": boot})
+        return boot["BootSourceOverrideTarget"]
+
+
+def identify(access, secret, on):
+    with Session(access, secret) as session:
+        where = paths(session)["system"]
+        newer = "LocationIndicatorActive" in session.get(where)
+        session.send("PATCH", where, {"LocationIndicatorActive": bool(on)} if newer else {"IndicatorLED": "Blinking" if on else "Off"})
+        return "on" if on else "off"
+
+
+def rearm(access, secret):
+    """Setzt den Gehäusekontakt zurück, nachdem das Gehäuse wieder geschlossen ist."""
+    with Session(access, secret) as session:
+        session.send("PATCH", paths(session)["chassis"], {"PhysicalSecurity": {"IntrusionSensor": "Normal"}})
+        return "Normal"
+
+
+# --------------------------------------------------------------------------- #
 # Abfrage
 # --------------------------------------------------------------------------- #
 
@@ -256,6 +374,11 @@ def read(access, secret, want_events=False, want_inventory=False):
                  "System Health": (system.get("Status") or {}).get("Health") or "",
                  "Chassis Health": (chassis.get("Status") or {}).get("HealthRollup") or (chassis.get("Status") or {}).get("Health") or "",
                  "Chassis Intrusion": intrusion or "", "Indicator LED": system.get("IndicatorLED") or ""}
-        return {"power": pairs["System Power"], "chassis": {k: v for k, v in pairs.items() if v}, "sensors": sensors,
+        boot = system.get("Boot") or {}
+        once = boot.get("BootSourceOverrideEnabled") not in (None, "Disabled")
+        return {"can": abilities(system, chassis),
+                "boot": next((k for k, v in TARGETS.items() if v == boot.get("BootSourceOverrideTarget")), "none") if once else "none",
+                "led": bool(system.get("LocationIndicatorActive") or system.get("IndicatorLED") in ("Blinking", "Lit")),
+                "power": pairs["System Power"], "chassis": {k: v for k, v in pairs.items() if v}, "sensors": sensors,
                 "watts": watts, "watts_note": watts_note, "level": level, "causes": causes, "events": events,
                 "inventory": inventory, "pin": session.fingerprint}

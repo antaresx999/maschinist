@@ -272,6 +272,35 @@ def inventory(access, secret):
     return found
 
 
+# --------------------------------------------------------------------------- #
+# Eingriffe
+# --------------------------------------------------------------------------- #
+
+POWER = ("on", "soft", "off", "reset", "cycle")       # ein, sanft herunterfahren, hart aus, Reset, aus und wieder ein
+BOOT = ("none", "disk", "pxe", "cdrom", "bios")        # Startgerät für den nächsten Start
+
+
+def power(access, secret, action):
+    """Schaltet den Server. Gibt zurück, was ipmitool dazu sagt."""
+    if action not in POWER:
+        raise IpmiError("Diese Art zu schalten gibt es nicht.")
+    return run(access, secret, ["chassis", "power", action]).strip()
+
+
+def bootdev(access, secret, device, uefi=True):
+    """Legt fest, wovon der Server beim nächsten Start startet ('none' nimmt die Vorgabe zurück)."""
+    if device not in BOOT:
+        raise IpmiError("Dieses Startgerät gibt es nicht.")
+    args = ["chassis", "bootdev", device] + (["options=efiboot"] if uefi and device != "none" else [])
+    return run(access, secret, args).strip()
+
+
+def identify(access, secret, on):
+    """Schaltet die Lampe zum Auffinden des Servers ein (für vier Minuten, länger kennt IPMI einheitlich nicht) oder aus.
+    Ob sie leuchtet oder blinkt, legt der Hersteller fest."""
+    return run(access, secret, ["chassis", "identify", "240" if on else "0"]).strip()
+
+
 FAULTS = ("Main Power Fault", "Power Control Fault", "Power Overload", "Drive Fault", "Cooling/Fan Fault")
 
 

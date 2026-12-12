@@ -40,7 +40,6 @@
   </div>
 </header>
 {% endif %}
-{% if flash %}<div class="flash flash-{{ flash.kind }}" role="status">{{ flash.msg }}</div>{% endif %}
 <main class="{% block main_class %}container{% endblock %}">
 {% block content %}{% endblock %}
 </main>
@@ -54,5 +53,15 @@
     {% endfor %}
   </form>
 </footer>
+{# Rückmeldungen liegen als Einblendung über der Seite, unten in der Mitte: Sie verschieben nichts. Eine gelungene
+   geht nach ein paar Sekunden von selbst, ein Fehler bleibt, bis man ihn schliesst. #}
+<div class="toasts" id="toasts" role="status" aria-live="polite">
+  {% if flash %}
+  <div class="toast{{ ' error' if flash.kind == 'error' }}" data-toast="{{ 'bleibt' if flash.kind == 'error' else 'geht' }}">
+    <span>{{ flash.msg }}</span>
+    <button class="x" type="button" data-toast-close aria-label="{{ t('nav.close_hint') }}" hidden>✕</button>
+  </div>
+  {% endif %}
+</div>
 </body>
 </html>

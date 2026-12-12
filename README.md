@@ -71,6 +71,15 @@ Dieselbe Zeile mit `chassis status`, `sdr type "Power Supply"`, `dcmi power read
 `fru print 0` statt `sensor` zeigt die übrigen Abfragen. Der BMC braucht dafür IPMI über das Netz (UDP-Port 623)
 und einen Benutzer für Maschinist; die Rolle «Operator» genügt. Die BMC gehören in ein eigenes Verwaltungsnetz.
 
+### Schalten
+
+Wer am Modul IPMI das Recht «schreiben» hat, schaltet einen Server von dessen Seite aus: einschalten, herunterfahren,
+hart ausschalten, Reset, aus und wieder ein. Dazu das Startgerät für den nächsten Start (Platte, Netzwerk, CD,
+BIOS-Einstellungen), die Lampe zum Auffinden im Schrank und – über Redfish – das Zurücksetzen des Gehäusekontakts.
+
+Jeder Befehl verlangt eine Bestätigung; was den Server anhält, verlangt den eingetippten Namen des Systems. Jeder
+Befehl steht im Protokoll, auch ein abgewiesener. Der Benutzer am BMC braucht dafür mindestens die Rolle «Operator».
+
 ### Redfish statt IPMI
 
 Je Zugang lässt sich der Weg zum BMC wählen. **Redfish** nutzt die Web-Schnittstelle des BMC über HTTPS (Port 443),

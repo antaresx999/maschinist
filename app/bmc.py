@@ -59,7 +59,9 @@ def _read_ipmi(access, secret, want_events, want_inventory):
             exc.cause = "silent"
         raise
     level, causes = ipmi.health(sensors, chassis)
-    return {"power": chassis.get("System Power", "").lower(), "chassis": chassis, "sensors": sensors, "watts": watts,
+    # über IPMI geht jede Art zu schalten; Startgerät und Lampe lassen sich setzen, aber nicht einheitlich lesen
+    return {"can": {"power": list(ipmi.POWER), "rearm": False}, "boot": None, "led": None,
+            "power": chassis.get("System Power", "").lower(), "chassis": chassis, "sensors": sensors, "watts": watts,
             "watts_note": watts_note, "level": level, "causes": causes, "events": events, "inventory": inventory, "pin": ""}
 
 
@@ -101,7 +103,8 @@ def poll(system_id, force=False):
         sensors, watts, events, inventory = found["sensors"], found["watts"], found["events"], found["inventory"]
         level, power = found["level"], found["power"]
         data = json.dumps({"sensors": sensors, "chassis": found["chassis"], "causes": found["causes"],
-                           "watts_note": found["watts_note"], "protocol": protocol})
+                           "watts_note": found["watts_note"], "protocol": protocol, "can": found["can"],
+                           "boot": found["boot"], "led": found["led"]})
         with db.get() as conn:
             if not conn.execute("SELECT 1 FROM systems WHERE id=?", (system_id,)).fetchone():
                 return None                       # inzwischen gelöscht
@@ -134,6 +137,35 @@ def poll(system_id, force=False):
             _busy.discard(system_id)
 
 
+class NotPossible(RuntimeError):
+    """Diesen Eingriff bietet der BMC (oder dieser Weg zu ihm) nicht an."""
+
+
+def act(system_id, kind, **params):
+    """Ein Eingriff am BMC: 'power' (action), 'boot' (device, uefi), 'identify' (on) oder 'rearm'.
+
+    Gibt zurück, was der BMC dazu sagt. Wirft ``ipmi.IpmiError``, wenn er den Eingriff nicht annimmt, und
+    ``NotPossible``, wenn es ihn auf diesem Weg nicht gibt. Wer das darf und ob es bestätigt ist, prüft die Seite;
+    hier geht der Befehl hinaus.
+    """
+    with db.get() as conn:
+        access = systems.accesses(conn, system_id).get("bmc")
+        if not access:
+            raise NotPossible("kein Zugang")
+        access["options"] = json.loads(access.get("options") or "{}")
+        secret = systems.secret_of(conn, system_id, "bmc")
+    tool = redfish if (access["options"].get("protocol") or "ipmi") == "redfish" else ipmi
+    if kind == "power":
+        return tool.power(access, secret, params["action"])
+    if kind == "boot":
+        return tool.bootdev(access, secret, params["device"], params.get("uefi", True))
+    if kind == "identify":
+        return tool.identify(access, secret, params["on"])
+    if kind == "rearm" and tool is redfish:
+        return redfish.rearm(access, secret)
+    raise NotPossible(kind)
+
+
 def poll_all():
     with db.get() as conn:
         ids = targets(conn)
@@ -162,6 +194,8 @@ def _shape(row):
     row["chassis"] = data.get("chassis", {})
     row["causes"] = data.get("causes", [])
     row["watts_note"] = data.get("watts_note", "")
+    row["can"] = data.get("can") or {"power": [], "rearm": False}
+    row["boot"], row["led"] = data.get("boot"), data.get("led")
     row["protocol"] = json.loads(row.pop("access_options", None) or "{}").get("protocol") or "ipmi"
 
     row["inventory"] = json.loads(row.get("inventory") or "{}")

@@ -4,14 +4,15 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import bmc, charts, db, ipmi, metrics
+from . import audit, bmc, charts, db, ipmi, metrics, modules
 from .security import require_csrf
-from .web import flash, render, require_module
+from .web import client_ip, flash, render, require_module, tr
 
 router = APIRouter(prefix="/ipmi")
 
 UNITS = {"degrees C": "°C", "Volts": "V", "Watts": "W", "Amps": "A", "RPM": "RPM"}
 POWER = "Stromaufnahme"      # Name der Stromaufnahme in der Auswahl der Grafik
+DANGEROUS = ("soft", "off", "reset", "cycle")      # hält den Server an: verlangt den eingetippten Namen des Systems
 
 
 def number(value):
@@ -48,7 +49,7 @@ def overview(request: Request):
 
 @router.get("/{system_id}")
 def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
-    require_module(request, "ipmi")
+    user = require_module(request, "ipmi")
     with db.get() as conn:
         entry = bmc.state(conn, system_id)
         if not entry:
@@ -67,6 +68,7 @@ def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
     return render(request, "ipmi_system.html", {
         "entry": entry, "groups": groups, "events": events, "known": known, "metric": metric, "span": span,
         "ranges": list(metrics.RANGES), "chart": chart, "n_points": len(points), "number": number, "limits": limits,
+        "can_write": user["rights"]["ipmi"] >= modules.WRITE, "dangerous": DANGEROUS, "boot_devices": ipmi.BOOT,
         "UNITS": UNITS, "POWER": POWER, "unit": UNITS.get(sensor["unit"], sensor["unit"]) if sensor else ("W" if metric == POWER else "")})
 
 
@@ -86,3 +88,105 @@ def refresh(request: Request, system_id: int, csrf: str = Form("")):
     else:
         flash(request, "ipmi.no_answer", "error")
     return RedirectResponse("/ipmi/{}".format(system_id), status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# Eingriffe: schalten, Startgerät, Lampe, Gehäusekontakt
+# --------------------------------------------------------------------------- #
+
+
+
+def _writer(request, system_id):
+    """Benutzer mit Schreibrecht und der Stand des Systems – oder 403/404."""
+    user = require_module(request, "ipmi", write=True)
+    with db.get() as conn:
+        entry = bmc.state(conn, system_id)
+    if not entry:
+        raise HTTPException(404, "error.404")
+    return user, entry
+
+
+def _do(request, user, entry, what, kind, detail, **params):
+    """Schickt den Eingriff an den BMC, hält ihn im Protokoll fest und gibt (gelungen, Antwort oder Grund) zurück."""
+    try:
+        said, ok = bmc.act(entry["id"], kind, **params), True
+    except bmc.NotPossible:
+        said, ok = tr(request, "ipmi.act_not_possible"), False
+    except ipmi.IpmiError as exc:
+        said, ok = str(exc), False
+    with db.get() as conn:
+        audit.record(conn, what, who=user, system={"id": entry["id"], "name": entry["name"]}, ok=ok, ip=client_ip(request),
+                     detail=detail if ok else "{}: {}".format(detail, said))
+    if ok:
+        bmc.poll(entry["id"])       # gleich nachsehen; was der Server daraus macht, zeigt sich oft erst später
+    return ok, said
+
+
+def _back(system_id):
+    return RedirectResponse("/ipmi/{}#schalten".format(system_id), status_code=303)
+
+
+@router.get("/{system_id}/schalten")
+def power_form(request: Request, system_id: int, aktion: str = "", error: str = None, status: int = 200):
+    user, entry = _writer(request, system_id)
+    if aktion not in entry["can"]["power"]:
+        raise HTTPException(404, "error.404")
+    return render(request, "ipmi_action.html", {"entry": entry, "action": aktion, "dangerous": aktion in DANGEROUS, "error": error},
+                  status=status)
+
+
+@router.post("/{system_id}/schalten")
+def power_do(request: Request, system_id: int, aktion: str = Form(""), name: str = Form(""), csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    if aktion not in entry["can"]["power"]:
+        raise HTTPException(400, "error.400")
+    if aktion in DANGEROUS and " ".join(name.split()).casefold() != entry["name"].casefold():
+        return power_form(request, system_id, aktion, error="ipmi.act_name_wrong", status=400)      # nichts gesendet
+    ok, said = _do(request, user, entry, "bmc_power", "power", aktion, action=aktion)
+    if ok:
+        flash(request, "ipmi.act_sent", action=tr(request, "ipmi.act_" + aktion))
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id)
+
+
+@router.post("/{system_id}/start")
+def boot_do(request: Request, system_id: int, geraet: str = Form(""), modus: str = Form("uefi"), csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    if geraet not in ipmi.BOOT:
+        raise HTTPException(400, "error.400")
+    uefi = modus != "legacy"
+    detail = geraet if geraet == "none" else "{} ({})".format(geraet, "UEFI" if uefi else "Legacy")
+    ok, said = _do(request, user, entry, "bmc_boot", "boot", detail, device=geraet, uefi=uefi)
+    if ok:
+        flash(request, "ipmi.boot_done", device=tr(request, "ipmi.boot_" + geraet))
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id)
+
+
+@router.post("/{system_id}/lampe")
+def identify_do(request: Request, system_id: int, an: str = Form(""), csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    on = an == "1"
+    ok, said = _do(request, user, entry, "bmc_identify", "identify", "on" if on else "off", on=on)
+    if ok:
+        flash(request, "ipmi.led_done_on" if on else "ipmi.led_done_off")
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id)
+
+
+@router.post("/{system_id}/gehaeuse")
+def rearm_do(request: Request, system_id: int, csrf: str = Form("")):
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    ok, said = _do(request, user, entry, "bmc_rearm", "rearm", "")
+    if ok:
+        flash(request, "ipmi.rearm_done")
+    else:
+        flash(request, "ipmi.act_failed", "error", reason=said)
+    return _back(system_id)

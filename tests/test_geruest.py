@@ -233,3 +233,16 @@ def test_datenbank_steht_auf_dem_letzten_schritt():
     finally:
         conn.close()
     assert {"users", "user_rights", "recovery_codes", "systems", "audit", "jobs", "bmc_state", "bmc_events", "samples"} <= tables
+
+
+def test_rueckmeldung_als_einblendung(admin):
+    """Eine Rückmeldung verschiebt die Seite nicht: Sie liegt als Einblendung hinter dem Inhalt, am unteren Rand."""
+    r = admin.post("/konto", data={"csrf": admin.csrf, "action": "profile", "display_name": "Administrator", "lang": ""})
+    html = r.text
+    assert 'class="toast" data-toast="geht"' in html and "<span>Gespeichert.</span>" in html
+    assert html.index('id="toasts"') > html.index("</main>") and html.index('id="toasts"') > html.index("</footer>")
+    assert 'class="flash' not in html
+    again = admin.get("/konto").text                                    # einmal gezeigt, dann weg
+    assert "data-toast=" not in again and 'id="toasts"' in again
+    r = admin.post("/konto", data={"csrf": admin.csrf, "action": "password", "current": "falsch", "password": "x" * 12, "repeat": "x" * 12})
+    assert 'class="toast error" data-toast="bleibt"' in r.text         # ein Fehler bleibt stehen, bis man ihn schliesst

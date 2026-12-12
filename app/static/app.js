@@ -37,3 +37,11 @@ document.querySelectorAll("details[data-remember]").forEach((box) => {
   } catch (e) { /* ohne Speicher gilt die Vorgabe */ }
   box.addEventListener("toggle", () => { try { localStorage.setItem(key, box.open ? "1" : "0"); } catch (e) { /* dito */ } });
 });
+
+// Rückmeldungen: Eine gelungene geht nach ein paar Sekunden von selbst, jede lässt sich schliessen.
+document.querySelectorAll("[data-toast]").forEach((toast) => {
+  const leave = () => { toast.classList.add("leaving"); setTimeout(() => { toast.hidden = true; }, 260); };
+  const close = toast.querySelector("[data-toast-close]");
+  if (close) { close.hidden = false; close.addEventListener("click", leave); }
+  if (toast.dataset.toast === "geht") setTimeout(leave, 7000);
+});
