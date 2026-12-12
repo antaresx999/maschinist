@@ -4,10 +4,11 @@
 Die Ausgaben folgen dem Aufbau, den ipmitool 1.8 bei Servern mit BMC zeigt; alle Werte, Namen und Seriennummern
 sind erfunden. Stellschrauben über die Umgebung:
   FAKE_IPMI_FAIL=<Unterbefehl>   lässt diesen Aufruf scheitern (etwa «sensor» oder «dcmi»)
-  FAKE_IPMI_DOWN=1               der BMC antwortet gar nicht
+  FAKE_IPMI_DOWN=1               der BMC antwortet gar nicht (mit FAKE_IPMI_SLOW=<Sekunden> erst nach einer Wartezeit)
   FAKE_IPMI_HOT=1                eine Temperatur ist kritisch, ein Lüfter steht
   FAKE_IPMI_OFF=1                der Server ist ausgeschaltet
   FAKE_IPMI_PSU=1                ein Netzteil ist ausgefallen
+  FAKE_IPMI_NOPOWER=1            das Netzteil misst die Stromaufnahme nicht
   FAKE_IPMI_LOG=<Datei>          schreibt jeden Aufruf (ohne Passwort) in diese Datei
 """
 import os
@@ -79,10 +80,23 @@ DCMI = """
     Power reading state is:                   activated
 """
 
+# Aufbau wie bei ipmitool 1.8.19 (Datum MM/TT/JJ, Zeitzone hinter der Zeit); die erste Zeile im Aufbau älterer Fassungen
 SEL = """   1 | 11/03/2026 | 04:12:09 | Power Supply #0xc8 | Failure detected | Asserted
-   2 | 11/03/2026 | 04:15:40 CET | Power Supply #0xc8 | Failure detected | Deasserted
+   2 | 11/03/26 | 04:15:40 CET | Power Supply #0xc8 | Failure detected | Deasserted
    3 | Pre-Init  |0000000041| Physical Security #0xaa | General Chassis intrusion | Asserted
-  1a | 12/01/2026 | 23:59:59 | Memory #0xff | Correctable ECC | Asserted
+   4 | 11/20/26 | 08:30:00 CET | Unknown #0xff |  | Asserted
+  1a | 12/01/26 | 23:59:59 CET | Memory #0xff | Correctable ECC | Asserted
+"""
+
+SDR = """CPU1 Temp        | 01h | ok  |  3.1 | 39 degrees C
+P1-DIMMB1 Temp   | B1h | ns  | 32.1 | No Reading
+FAN1             | 41h | ok  | 29.1 | 3100 RPM
+FAN3             | 43h | ns  | 29.3 | No Reading
+12V              | 30h | ok  |  7.32 | 12.19 Volts
+VBAT             | 33h | ok  | 40.0 | Presence Detected
+Chassis Intru    | AAh | ok  | 23.0 |
+PS1 Status       | C4h | ok  | 10.1 | Presence detected
+PS2 Status       | C5h | ok  | 10.2 | Presence detected{psu}
 """
 
 
@@ -100,7 +114,7 @@ def main():
     index = 0
     while index < len(args):
         arg = args[index]
-        if arg == "-E":
+        if arg in ("-E", "-v"):
             options[arg] = True
             index += 1
         elif arg.startswith("-") and not rest:
@@ -115,15 +129,22 @@ def main():
             fh.write(" ".join(args) + "\n")
     if options.get("-I") != "lanplus" or "-E" not in options:
         fail("unbekannter Aufruf")
+    # Wie das echte ipmitool: Ohne -v heisst es nur «keine Sitzung»; den Grund nennt erst die ausführliche Ausgabe.
+    no_session, wordy = "Error: Unable to establish IPMI v2 / RMCP+ session", "-v" in options
     if os.environ.get("FAKE_IPMI_DOWN") or options.get("-H", "").startswith("192.0.2.9"):
-        fail("Error: Unable to establish IPMI v2 / RMCP+ session")
+        if os.environ.get("FAKE_IPMI_SLOW"):          # unter der Adresse antwortet niemand: ipmitool wartet lange
+            import time
+            time.sleep(float(os.environ["FAKE_IPMI_SLOW"]))
+        fail(no_session)
+    if options.get("-U") == "fremd":
+        fail(("> RAKP 2 message indicates an error : unauthorized name\n" if wordy else "") + no_session)
     if os.environ.get("IPMI_PASSWORD") != PASSWORD:
-        fail("Error: Unable to establish IPMI v2 / RMCP+ session\nRAKP 2 HMAC is invalid")
+        fail(("Using best available cipher suite 17\n> RAKP 2 HMAC is invalid\n" if wordy else "") + no_session)
     if options.get("-L") == "ADMINISTRATOR":
-        fail("Error: Unable to establish IPMI v2 / RMCP+ session\nSet Session Privilege Level to ADMINISTRATOR failed")
+        fail(("> RAKP 2 message indicates an error : unauthorized role or privilege level requested\n" if wordy else "") + no_session)
     command = rest[0] if rest else ""
     if os.environ.get("FAKE_IPMI_FAIL") == command:
-        fail("Invalid command" if command == "dcmi" else "Get Device ID command failed")
+        fail("DCMI request failed because: Insufficient privilege level (d4)" if command == "dcmi" else "Get Device ID command failed")
     hot, off = bool(os.environ.get("FAKE_IPMI_HOT")), bool(os.environ.get("FAKE_IPMI_OFF"))
     if rest == ["sensor"]:
         if off:
@@ -138,11 +159,13 @@ def main():
     elif rest == ["fru", "print", "0"]:
         sys.stdout.write(FRU)
     elif rest == ["dcmi", "power", "reading"]:
-        sys.stdout.write(DCMI.format(watts=7 if off else 131))
-    elif rest == ["sdr", "type", "Power Supply"]:
-        broken = os.environ.get("FAKE_IPMI_PSU")
-        sys.stdout.write("PS1 Status       | C4h | ok  | 10.1 | Presence detected\n"
-                         "PS2 Status       | C5h | ok  | 10.2 | Presence detected{}\n".format(", Failure detected" if broken else ""))
+        if os.environ.get("FAKE_IPMI_NOPOWER"):       # Netzteil ohne Messung: Antwort mit 0 Watt und «deactivated»
+            sys.stdout.write(DCMI.format(watts=0).replace("61 Watts", "0 Watts").replace("244 Watts", "0 Watts")
+                             .replace("118 Watts", "0 Watts").replace("activated", "deactivated"))
+        else:
+            sys.stdout.write(DCMI.format(watts=7 if off else 131))
+    elif rest == ["sdr", "elist"]:
+        sys.stdout.write(SDR.format(psu=", Failure detected" if os.environ.get("FAKE_IPMI_PSU") else ""))
     elif rest == ["sel", "elist"]:
         sys.stdout.write(SEL)
     else:

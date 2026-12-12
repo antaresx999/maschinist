@@ -25,8 +25,8 @@
       {% if e.power and e.ok %}<span class="tag {{ 'grey' if e.power == 'off' }}">{{ t('ipmi.power_' ~ e.power) }}</span>{% endif %}
     </div>
     <p class="sub">{{ e.group_name or t('sys.no_group') }} · {{ e.bmc_address }}</p>
-    {% if e.level == 'down' %}
-    <p class="sub warn tile-foot">{{ e.error }}</p>
+    {% if e.level in ('down', 'denied') %}
+    <p class="sub warn tile-foot">{{ t('ipmi.cause_' ~ e.cause) if e.cause else e.error }}</p>
     {% elif e.level == 'pending' %}
     <p class="sub tile-foot">{{ t('ipmi.pending_text') }}</p>
     {% else %}

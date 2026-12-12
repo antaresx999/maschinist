@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from app import bmc, charts, config, db, ipmi, metrics, systems, tasks
+from app import bmc, charts, config, db, ipmi, metrics, routes_ipmi, systems, tasks
 
 from .test_systeme import SECRET, add_bmc, add_system
 
@@ -35,8 +35,15 @@ def test_sensoren_lesen():
         "Unsinn           | 12.000     | degrees C  | seltsam | na | na | na | na | na | na\n"
         "PS Status        | 0x1        | discrete   | 0x0100| na        | na        | na        | na        | na        | na\n"
         "PS fehlt         | na         | discrete   | na    | na        | na        | na        | na        | na        | na\n"
+        "FAN X            | 7100.000   | RPM        | ok    | na        | 400.000   | na        | na        | na        | na        \n"     # nur «kritisch»
+        "Kern Temp        | 31.000     | degrees C  | ok    | 4.000     | 4.000     | na        | na        | 97.000    | 102.000   \n"
         "eine Zeile ohne Striche\n\n | ohne Namen | x | y\n")}
-    assert list(found) == ["CPU Temp", "FAN A", "Vcpu", "Leer", "Unsinn", "PS Status", "PS fehlt"]
+    assert list(found) == ["CPU Temp", "FAN A", "Vcpu", "Leer", "Unsinn", "PS Status", "PS fehlt", "FAN X", "Kern Temp"]
+    # Welche Grenzen es gibt, legt das Gerät fest: Manche Platine führt nur «kritisch» und «nicht behebbar»
+    assert found["FAN X"]["limits"] == {"lcr": 400.0} and routes_ipmi.limits(found["FAN X"]) == {"warn": "", "crit": "< 400"}
+    assert found["Kern Temp"]["limits"] == {"lnr": 4.0, "lcr": 4.0, "ucr": 97.0, "unr": 102.0}
+    assert routes_ipmi.limits(found["Kern Temp"]) == {"warn": "", "crit": "< 4 · > 97"}
+    assert routes_ipmi.limits(found["FAN A"]) == {"warn": "< 700 · > 25300", "crit": "< 500 · > 25400"}
     cpu = found["CPU Temp"]
     assert (cpu["kind"], cpu["value"], cpu["status"], cpu["limits"]["unc"], cpu["limits"]["ucr"]) == ("temperature", 45.0, "ok", 95.0, 100.0)
     assert (found["FAN A"]["kind"], found["FAN A"]["status"]) == ("fan", "nc")
@@ -53,8 +60,12 @@ def test_ereignisse_lesen():
         "  1a | 12/31/2026 | 23:59:59 CET | Memory #0xff | Correctable ECC | Asserted\n"         # neuere Fassungen nennen die Zeitzone
         "   3 | Pre-Init  |0000000041| Physical Security #0xaa | General Chassis intrusion | Asserted\n"
         "   4 | 01/02/2027 | 00:00:01 | Fan #0x41 | Lower Critical going low\n"                   # ohne Richtung
+        "   5 | 10/04/26 | 08:15:00 CET | Unknown #0xff |  | Asserted\n"                           # ipmitool 1.8.19: Jahr zweistellig
+        "   b | 01/09/27 | 07:05:00 UTC | Physical Security Chassis Intru | General Chassis intrusion () | Asserted\n"
         "SEL has no entries\n   x | kaputt\n")
-    assert [e["record"] for e in events] == ["1", "1a", "3", "4"]
+    assert [e["record"] for e in events] == ["1", "1a", "3", "4", "5", "b"]
+    assert events[4] == {"record": "5", "at": "2026-10-04 08:15:00", "sensor": "Unknown #0xff", "event": "", "direction": "Asserted"}
+    assert (events[5]["at"], events[5]["event"]) == ("2027-01-09 07:05:00", "General Chassis intrusion ()")
     assert events[0] == {"record": "1", "at": "2026-11-03 04:12:09", "sensor": "Power Supply #0xc8", "event": "Failure detected", "direction": "Asserted"}
     assert events[1]["at"] == "2026-12-31 23:59:59" and events[2]["at"] == "" and events[3]["direction"] == ""
 
@@ -64,7 +75,11 @@ def test_weitere_leser_und_zustand():
     assert pairs == {"System Power": "on", "Last Power Event": "ac-failed"}                               # der erste Wert gilt
     assert ipmi.parse_power("    Instantaneous power reading:                   128 Watts\n") == 128
     assert ipmi.parse_power("DCMI request failed") is None
-    assert ipmi.parse_states("PS1 Status | C4h | ok  | 10.1 | Presence detected\nkaputt\n") == {"PS1 Status": "Presence detected"}
+    assert ipmi.parse_power("Instantaneous power reading:    0 Watts\n    Power reading state is:    deactivated\n") is None    # misst nicht
+    assert ipmi.parse_power("Instantaneous power reading:    0 Watts\n    Power reading state is:    activated\n") == 0
+    assert ipmi.parse_states("PS1 Status | C4h | ok  | 10.1 | Presence detected\nkaputt\nFAN3 | 43h | ns  | 29.3 | No Reading\n") == {
+        "PS1 Status": {"entity": "10.1", "state": "ok", "text": "Presence detected"},
+        "FAN3": {"entity": "29.3", "state": "ns", "text": "No Reading"}}
 
     def sensor(name, status, kind="temperature"):
         return {"name": name, "status": status, "kind": kind, "value": 1.0}
@@ -73,14 +88,24 @@ def test_weitere_leser_und_zustand():
     assert ipmi.health([sensor("A", "ok"), sensor("B", "nc")], {}) == ("warning", ["B"])
     assert ipmi.health([sensor("A", "nc"), sensor("B", "cr"), sensor("C", "nr")], {}) == ("critical", ["B", "C", "A"])
     assert ipmi.health([sensor("A", "ok")], {"Cooling/Fan Fault": "true", "Drive Fault": "false"}) == ("critical", ["Cooling/Fan Fault"])
-    supplies = ipmi.with_supplies([{"name": "PS1", "kind": "discrete", "status": "", "raw": "0x1"}, {"name": "PS2", "kind": "discrete", "status": ""},
-                                   {"name": "PS3", "kind": "discrete", "status": ""}, {"name": "Intru", "kind": "discrete", "status": ""}],
-                                  {"PS1": "Presence detected", "PS2": "Presence detected, Failure detected", "PS3": "Predictive failure"})
-    assert [(s["kind"], s["status"]) for s in supplies] == [("supply", "ok"), ("supply", "cr"), ("supply", "nc"), ("discrete", "")]
+    def state(entity, text, kind="ok"):
+        return {"entity": entity, "state": kind, "text": text}
+
+    marked = ipmi.with_states(
+        [{"name": n, "kind": "discrete", "status": "", "raw": "0x1"} for n in ("PS1", "PS2", "PS3", "PS4", "Intru", "VBAT", "Fremd")]
+        + [{"name": "CPU", "kind": "temperature", "status": "ok"}],
+        {"PS1": state("10.1", "Presence detected"), "PS2": state("10.2", "Presence detected, Failure detected"),
+         "PS3": state("10.3", "Predictive failure"), "PS4": state("10.4", "No Reading", "ns"), "Intru": state("23.0", "General Chassis intrusion"),
+         "VBAT": state("40.0", "Presence Detected"), "CPU": state("3.1", "39 degrees C")})
+    assert [(m["kind"], m["status"], m.get("text")) for m in marked] == [
+        ("supply", "ok", "Presence detected"), ("supply", "cr", "Presence detected, Failure detected"), ("supply", "nc", "Predictive failure"),
+        ("supply", "na", ""), ("discrete", "", "General Chassis intrusion"), ("discrete", "", "Presence Detected"),
+        ("discrete", "", None), ("temperature", "ok", None)]        # nur die Baugruppe «Netzteil» wird bewertet
 
 
 def test_aufruf_ohne_passwort_auf_der_befehlszeile(tmp_path, monkeypatch):
     line = ipmi.command_line(dict(ACCESS, options={"privilege": "USER"}), ["chassis", "status"])
+    assert ipmi.cause_of("> RAKP 2 HMAC is invalid") == "password" and ipmi.cause_of("alles gut") == "" and ipmi.cause_of(None) == ""
     assert line[1:] == ["-I", "lanplus", "-H", "192.0.2.7", "-p", "623", "-U", "maschinist", "-E", "-L", "USER", "-N", "3", "-R", "2",
                         "chassis", "status"]
     assert ipmi.command_line(dict(ACCESS, options={"privilege": "Root"}), [])[11] == "OPERATOR"          # Unbekanntes: die Vorgabe
@@ -89,12 +114,20 @@ def test_aufruf_ohne_passwort_auf_der_befehlszeile(tmp_path, monkeypatch):
     assert ipmi.chassis(ACCESS, SECRET)["System Power"] == "on"
     assert SECRET not in log.read_text() and "-E" in log.read_text()
     assert "nachgestellt" in ipmi.version()
-    for secret, access, text in (("falsch", ACCESS, "RAKP 2 HMAC is invalid"),
-                                 (SECRET, dict(ACCESS, address="192.0.2.99"), "Unable to establish"),
-                                 (SECRET, dict(ACCESS, options={"privilege": "ADMINISTRATOR"}), "Privilege Level")):
+    # Ohne Sitzung sagt ipmitool nur «Unable to establish»; die Ursache nennt erst die ausführliche Ausgabe (-v) –
+    # darum läuft die erste Abfrage jeder Runde ausführlich, und ein einziger Versuch genügt
+    for secret, access, cause in (("falsch", ACCESS, "password"), (SECRET, dict(ACCESS, username="fremd"), "user"),
+                                  (SECRET, dict(ACCESS, options={"privilege": "ADMINISTRATOR"}), "privilege"),
+                                  (SECRET, dict(ACCESS, address="192.0.2.99"), "")):
+        before = log.read_text().count("\n")
         with pytest.raises(ipmi.IpmiError) as info:
             ipmi.chassis(access, secret)
-        assert text in str(info.value)
+        assert "Unable to establish IPMI v2 / RMCP+ session" in str(info.value) and info.value.cause == cause
+        assert log.read_text().count("\n") == before + 1
+    with pytest.raises(ipmi.IpmiError) as info:               # ohne -v nennt ipmitool den Grund nicht
+        ipmi.sensors(ACCESS, "falsch")
+    assert str(info.value) == "Error: Unable to establish IPMI v2 / RMCP+ session" and info.value.cause == ""
+    assert "falsch" not in log.read_text() and " -v chassis status" in log.read_text() and "-vv" not in log.read_text()
     monkeypatch.setattr(config, "IPMITOOL_BIN", "/gibt/es/nicht/ipmitool")
     with pytest.raises(ipmi.IpmiError):
         ipmi.sensors(ACCESS, SECRET)
@@ -121,26 +154,26 @@ def test_abfrage_haelt_den_stand_fest(admin, clean, tmp_path, monkeypatch):
     assert list(groups["analog"]) == ["temperature", "fan", "voltage"] and len(groups["analog"]["temperature"]) == 5
     assert [(s["name"], s["text"], s["status"]) for s in groups["supplies"]] == [("PS1 Status", "Presence detected", "ok"),
                                                                                  ("PS2 Status", "Presence detected", "ok")]
-    assert [s["name"] for s in groups["discrete"]] == ["VBAT", "Chassis Intru"]
+    assert [(s["name"], s["text"]) for s in groups["discrete"]] == [("VBAT", "Presence Detected"), ("Chassis Intru", "")]
     assert [s["name"] for s in groups["absent"]] == ["P1-DIMMB1 Temp", "FAN3"]
     with db.get() as conn:
         names = metrics.metrics(conn, sid)
         assert len(names) == 10 and "ipmi:CPU1 Temp" in names and "ipmi:Stromaufnahme" in names and "ipmi:FAN3" not in names
-        assert [e["record"] for e in bmc.events(conn, sid)] == ["1a", "2", "1", "3"]                    # jüngste zuerst, ohne Zeit zuletzt
+        assert [e["record"] for e in bmc.events(conn, sid)] == ["1a", "4", "2", "1", "3"]               # jüngste zuerst, ohne Zeit zuletzt
     first = log.read_text().count("\n")
-    assert first == 7                         # Gehäuse, Sensoren, Netzteile, Strom, Ereignisse, BMC, Hardware
+    assert first == 7                         # Gehäuse, Sensoren, Zustände, Strom, Ereignisse, BMC, Hardware
 
     # die nächste Runde liest Ereignisse und Hardware nicht schon wieder – und nichts doppelt
     assert bmc.poll(sid) is True
     assert log.read_text().count("\n") == first + 4
     assert bmc.poll(sid, force=True) is True and log.read_text().count("\n") == first + 4 + 7
     with db.get() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM bmc_events WHERE system_id=?", (sid,)).fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM bmc_events WHERE system_id=?", (sid,)).fetchone()[0] == 5
         assert SECRET not in json.dumps(db.all_(conn, "SELECT * FROM bmc_state"))
     assert SECRET not in log.read_text()
 
 
-def test_stoerungen(admin, clean, monkeypatch):
+def test_stoerungen(admin, clean, monkeypatch, tmp_path):
     sid = server(admin)
     monkeypatch.setenv("FAKE_IPMI_HOT", "1")
     assert bmc.poll(sid) is True
@@ -159,6 +192,16 @@ def test_stoerungen(admin, clean, monkeypatch):
 
     monkeypatch.setenv("FAKE_IPMI_FAIL", "dcmi")                  # nicht jede Platine nennt die Stromaufnahme
     assert bmc.poll(sid) is True and state(sid)["watts"] is None and state(sid)["level"] == "ok"
+    assert "Insufficient privilege level" in state(sid)["watts_note"]
+    page = admin.get("/ipmi/{}".format(sid)).text
+    assert "nicht verfügbar – DCMI request failed because: Insufficient privilege level (d4)" in page and "Rolle «Administrator»" in page
+    monkeypatch.delenv("FAKE_IPMI_FAIL")
+    monkeypatch.setenv("FAKE_IPMI_NOPOWER", "1")                  # das Gerät antwortet, misst aber nicht: kein Wert statt 0 Watt
+    assert bmc.poll(sid) is True and state(sid)["watts"] is None and state(sid)["watts_note"] == "Power reading state is: deactivated"
+    assert "nicht verfügbar – Power reading state is: deactivated" in admin.get("/ipmi/{}".format(sid)).text
+    with db.get() as conn:
+        assert not conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:Stromaufnahme' AND value=0").fetchone()
+    monkeypatch.delenv("FAKE_IPMI_NOPOWER")
     monkeypatch.setenv("FAKE_IPMI_FAIL", "sdr")                   # ohne Auskunft zu den Netzteilen geht es weiter
     assert bmc.poll(sid) is True and bmc.grouped_sensors(state(sid))["supplies"] == []
     monkeypatch.setenv("FAKE_IPMI_FAIL", "sensor")
@@ -177,7 +220,41 @@ def test_stoerungen(admin, clean, monkeypatch):
 
     with db.get() as conn:                                        # falsches Passwort am Gerät
         conn.execute("UPDATE accesses SET secret=? WHERE system_id=?", (systems.vault.encrypt("anders", "access:{}:bmc".format(sid)), sid))
-    assert bmc.poll(sid) is False and "RAKP 2 HMAC is invalid" in state(sid)["error"]
+    log = tmp_path / "versuche.txt"
+    monkeypatch.setenv("FAKE_IPMI_LOG", str(log))
+    assert bmc.poll(sid) is False and state(sid)["cause"] == "password" and "RAKP 2 HMAC is invalid" in state(sid)["error"]
+    assert log.read_text().count("\n") == 1                     # ein einziger Versuch am BMC, kein Nachfragen
+    page = admin.get("/ipmi/{}".format(sid)).text
+    assert "Der BMC lehnt das Passwort ab" in page and "Der BMC lehnt das Passwort ab" in admin.get("/ipmi").text
+    assert state(sid)["level"] == "denied" and "Anmeldung abgelehnt" in page and "Der BMC antwortet nicht" not in page
+    assert "Meldung: RAKP 2 HMAC is invalid" in page
+    with db.get() as conn:
+        assert bmc.counts(conn)["down"] == 1
+    assert "erst in einer Viertelstunde wieder" in page
+    # Abgelehnt: Maschinist klopft nicht jede Minute wieder an (ein BMC sperrt das Konto nach wenigen Fehlversuchen) …
+    with db.get() as conn:
+        conn.execute("UPDATE accesses SET changed_at=datetime('now', '-1 hour') WHERE system_id=?", (sid,))
+    assert bmc.poll(sid) is None and bmc.poll(sid) is None and log.read_text().count("\n") == 1
+    assert bmc.poll(sid, force=True) is False and log.read_text().count("\n") == 2      # … ausser auf Knopfdruck,
+    with db.get() as conn:                                                                # nach einer Viertelstunde
+        conn.execute("UPDATE bmc_state SET checked_at=datetime('now', '-16 minutes') WHERE system_id=?", (sid,))
+    assert bmc.poll(sid) is False and bmc.poll(sid) is None and log.read_text().count("\n") == 3
+    with db.get() as conn:                                                                # oder sobald der Zugang geändert ist
+        conn.execute("UPDATE accesses SET changed_at=datetime('now', '+1 second') WHERE system_id=?", (sid,))
+    assert bmc.poll(sid) is False and log.read_text().count("\n") == 4
+    with db.get() as conn:
+        conn.execute("UPDATE accesses SET changed_at=datetime('now', '+1 hour') WHERE system_id=?", (sid,))
+    monkeypatch.delenv("FAKE_IPMI_LOG")
+    monkeypatch.setenv("FAKE_IPMI_DOWN", "1")                     # niemand antwortet, und zwar erst nach langem Warten
+    monkeypatch.setenv("FAKE_IPMI_SLOW", "0.3")
+    monkeypatch.setattr(bmc, "SILENT_AFTER", 0.2)
+    assert bmc.poll(sid) is False and state(sid)["cause"] == "silent"
+    assert "Unter dieser Adresse antwortet kein BMC" in admin.get("/ipmi/{}".format(sid)).text
+    monkeypatch.delenv("FAKE_IPMI_DOWN")
+    monkeypatch.delenv("FAKE_IPMI_SLOW")
+    with db.get() as conn:
+        conn.execute("UPDATE accesses SET secret=? WHERE system_id=?", (systems.vault.encrypt(SECRET, "access:{}:bmc".format(sid)), sid))
+    assert bmc.poll(sid) is True and state(sid)["cause"] == ""    # sobald es wieder geht, ist die Ursache weg
     with db.get() as conn:                                        # ein Wert, der sich nicht entschlüsseln lässt
         conn.execute("UPDATE accesses SET secret='v1:kaputt' WHERE system_id=?", (sid,))
     assert bmc.poll(sid) is False and "nicht lesen" in state(sid)["error"]
@@ -220,7 +297,7 @@ def test_seiten(admin, clean, make_user, monkeypatch):
                  "Ereignisse des Geräts", "Correctable ECC", "2026-12-01 23:59:59", "ohne Zeit", "Hardware", "X00MUSTER-F",
                  "ZM00MUSTER0001", "Weitere Sensoren ohne Messwert: 4", "<svg class=\"chart\"", "Punkte: 1"):
         assert text in r.text, text
-    assert "&lt; 0" not in r.text                                   # untere Grenzen, die alle null sind, fallen weg
+    assert "&lt; 0 · &gt; 85" in r.text and "Presence Detected" in r.text       # Grenzen und Zustände, wie das Gerät sie führt
     fan = admin.get("/ipmi/{}?wert=FAN1&zeit=7d".format(sid)).text
     assert '<option value="FAN1" selected>' in fan and '<option value="7d" selected>' in fan and "noch keine Messwerte" in fan
     assert '<option value="PCH Temp" selected>' in admin.get("/ipmi/{}?wert=gibtesnicht&zeit=quatsch".format(sid)).text
@@ -308,3 +385,32 @@ def test_grafik():
     assert "style=" not in svg and "<script" not in svg
     single = str(charts.line([(50, 7.5)], 0, 100))
     assert "<circle" in single and ">7<" in single or ">8<" in single or ">7.5<" in single
+
+
+def test_schritte_4_und_5_raeumen_auf(admin, clean):
+    """Bis 0.3.0 standen Ereignisse von ipmitool 1.8.19 ohne Zeit da, und 0 Watt galt als Messwert. Die Schritte 4 und 5
+    räumen das weg – geprüft über db.init, mit vorhandenen Zeilen."""
+    sid = server(admin)
+    assert bmc.poll(sid) is True
+    with db.get() as conn:
+        conn.execute("INSERT INTO bmc_events (system_id, record, at, sensor, event, direction) VALUES (?, 'c', '', 'Unknown #0xff', '', 'Asserted')", (sid,))
+        assert conn.execute("SELECT COUNT(*) FROM bmc_events").fetchone()[0] == 6 and bmc.state(conn, sid)["events_at"]
+    raw = db.connect()
+    raw.execute("INSERT OR REPLACE INTO samples (system_id, metric, res, at, value) VALUES (?, 'ipmi:Stromaufnahme', 0, 1, 0)", (sid,))
+    raw.execute("INSERT OR REPLACE INTO samples (system_id, metric, res, at, value) VALUES (?, 'ipmi:FAN3', 0, 1, 0)", (sid,))
+    raw.execute("ALTER TABLE bmc_state DROP COLUMN cause")          # wie nach Schritt 3: Die Spalte bringt erst Schritt 6
+    raw.execute("PRAGMA user_version = 3")
+    raw.commit()
+    raw.close()
+    db.init()
+    with db.get() as conn:      # Schritt 5: 0 Watt war nie ein Messwert; ein Lüfter mit 0 RPM bleibt
+        assert not conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:Stromaufnahme' AND value=0").fetchone()
+        assert conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:FAN3' AND value=0").fetchone()
+        assert conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:Stromaufnahme' AND value>0").fetchone()
+    with db.get() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 6
+        assert conn.execute("SELECT COUNT(*) FROM bmc_events").fetchone()[0] == 0 and bmc.state(conn, sid)["events_at"] is None
+        assert bmc.state(conn, sid)["power"] == "on"                              # der übrige Stand bleibt
+    assert bmc.poll(sid) is True                                                   # die nächste Abfrage holt sie wieder, mit Zeit
+    with db.get() as conn:
+        assert [e["at"] for e in bmc.events(conn, sid)][:2] == ["2026-12-01 23:59:59", "2026-11-20 08:30:00"]

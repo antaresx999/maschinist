@@ -20,15 +20,12 @@ def number(value):
 
 
 def limits(sensor):
-    """Grenzwerte in Kurzform: {"warn": "< 700 · > 25300", "crit": "…"}. Untere Grenzen, die alle gleich sind,
-    hat der Hersteller nicht gesetzt – sie fallen weg."""
+    """Grenzwerte in Kurzform, so wie das Gerät sie führt: {"warn": "< 700 · > 25300", "crit": "…"}.
+    Welche Grenzen es gibt, legt der Hersteller fest – manche Platine kennt nur «kritisch»."""
     found = sensor.get("limits", {})
-    lower = [found.get(k) for k in ("lnc", "lcr", "lnr")]
-    use_lower = len({v for v in lower if v is not None}) > 1
 
     def pair(low, high):
-        parts = (["< " + number(found[low])] if use_lower and low in found else []) + \
-                (["> " + number(found[high])] if high in found else [])
+        parts = (["< " + number(found[low])] if low in found else []) + (["> " + number(found[high])] if high in found else [])
         return " · ".join(parts)
 
     return {"warn": pair("lnc", "unc"), "crit": pair("lcr", "ucr")}

@@ -221,7 +221,7 @@ def test_modul_zeigt_was_geplant_ist(admin):
     assert "Etappe E11" in admin.get("/anwendungen").text and "In Vorbereitung" not in admin.get("/ipmi").text
     # Die Etappen stimmen mit dem Konzept überein
     konzept = (Path(__file__).parent.parent / "docs" / "konzept.md").read_text(encoding="utf-8")
-    for stage, word in [("E2", "IPMI lesen"), ("E7", "Linux lesen"), ("E11", "Anwendungen")]:
+    for stage, word in [("E2", "BMC lesen"), ("E7", "Linux lesen"), ("E11", "Anwendungen")]:
         assert re.search(r"^\| {} \| {}".format(stage, word), konzept, re.M), stage
 
 

@@ -39,9 +39,9 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"bak.kind_" + k for k in ("auto", "manual", "restore")}
     for kind in systems.KINDS:
         used |= {"sys.kind_" + kind, "sys.err_user_" + kind, "sys.err_secret_" + kind}
-    used |= {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
-    used |= {"ipmi.level_" + k for k in ("ok", "warning", "critical", "down", "pending")} | {"ipmi.power_on", "ipmi.power_off"}
-    used |= {"ipmi.status_" + k for k in ("ok", "nc", "cr", "nr", "na")}
+    used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
+    used |= {"ipmi.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending")} | {"ipmi.power_on", "ipmi.power_off"}
+    used |= {"ipmi.status_" + k for k in ("ok", "nc", "cr", "nr", "na")} | {"ipmi.cause_silent", "ipmi.cause_cert"} | {"ipmi.cause_" + k for k, _ in ipmi.CAUSES}
     used |= {"ipmi.kind_" + k for k in ("temperature", "fan", "voltage", "current", "power", "other")}
     used = {k for k in used if not k.endswith((".html", ".", "_"))}   # Namen von Vorlagen und zusammengesetzte Schlüssel
     assert len(used) > 60

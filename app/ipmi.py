@@ -15,13 +15,17 @@ import subprocess
 
 from . import config
 
+# Zeilen der ausführlichen Ausgabe (-v), die nichts über einen Fehler sagen
+NOISE = ("Loading IANA", "Using best available", "Running Get", "Discovered IPMB", "Invalid completion code")
 PRIVILEGES = ("USER", "OPERATOR", "ADMINISTRATOR")      # Rolle des Benutzers am BMC, für die die Sitzung angemeldet wird
 DEFAULT_PRIVILEGE = "OPERATOR"
 TIMEOUT = 90
 
 
 class IpmiError(RuntimeError):
-    """ipmitool ist gescheitert; der Text nennt den Grund in den Worten von ipmitool."""
+    """ipmitool ist gescheitert; der Text nennt den Grund in den Worten von ipmitool. ``cause`` ist der Schlüssel der
+    Ursache, wenn keine Sitzung zustande kam und ipmitool den Grund genannt hat (siehe ``CAUSES``)."""
+    cause = ""
 
 
 def binary():
@@ -40,7 +44,7 @@ def version():
 
 def reason(text, lines=2, limit=300):
     """Die letzten sprechenden Zeilen einer Fehlerausgabe."""
-    useful = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    useful = [line.strip().lstrip("> ") for line in (text or "").splitlines() if line.strip() and not line.startswith(NOISE)]
     return " ".join(useful[-lines:])[-limit:]
 
 
@@ -52,22 +56,44 @@ def command_line(access, args):
             "-N", "3", "-R", "2"] + list(args)
 
 
+def _env(secret):
+    """Umgebung für ipmitool: das Passwort und sonst nur das Nötigste."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", "IPMI_PASSWORD": secret}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("FAKE_IPMI_")})      # Stellschrauben der Tests
+    return env
+
+
 def run(access, secret, args, timeout=TIMEOUT):
     """Ruft ipmitool gegen den BMC auf und gibt die Ausgabe zurück. Wirft IpmiError."""
     if not binary():
         raise IpmiError("Das Programm «ipmitool» ist nicht installiert.")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", "IPMI_PASSWORD": secret}
-    env.update({k: v for k, v in os.environ.items() if k.startswith("FAKE_IPMI_")})      # Stellschrauben der Tests
     try:
-        out = subprocess.run(command_line(access, args), env=env, capture_output=True, text=True, timeout=timeout,
+        out = subprocess.run(command_line(access, args), env=_env(secret), capture_output=True, text=True, timeout=timeout,
                              stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise IpmiError("ipmitool ist nach {} Sekunden nicht fertig geworden.".format(timeout))
     except OSError as exc:
         raise IpmiError(str(exc))
     if out.returncode != 0:
-        raise IpmiError(reason(out.stderr) or reason(out.stdout) or "ipmitool meldet Fehler {}.".format(out.returncode))
+        error = IpmiError(reason(out.stderr) or reason(out.stdout) or "ipmitool meldet Fehler {}.".format(out.returncode))
+        error.cause = cause_of(out.stderr) if NO_SESSION in out.stderr else ""
+        raise error
     return out.stdout
+
+
+# Woran eine Sitzung scheitert: Schlüssel der Ursache -> woran sie in der ausführlichen Ausgabe zu erkennen ist
+CAUSES = (
+    ("password", re.compile(r"RAKP 2 HMAC is invalid", re.I)),
+    ("user", re.compile(r"unauthorized name", re.I)),
+    ("privilege", re.compile(r"privilege", re.I)),
+    ("cipher", re.compile(r"no matching cipher suite|unsupported cipher suite", re.I)),
+)
+NO_SESSION = "Unable to establish"      # so meldet ipmitool, dass keine Sitzung zustande kam
+
+
+def cause_of(text):
+    """Schlüssel der Ursache aus der Fehlerausgabe von ipmitool – oder '' (unbekannt)."""
+    return next((key for key, pattern in CAUSES if pattern.search(text or "")), "")
 
 
 # --------------------------------------------------------------------------- #
@@ -122,40 +148,49 @@ def parse_pairs(text):
 
 
 def parse_power(text):
-    """Ausgabe von ``ipmitool dcmi power reading`` -> Watt oder None."""
+    """Ausgabe von ``ipmitool dcmi power reading`` -> Watt oder None.
+
+    Ein Gerät ohne Messung im Netzteil antwortet trotzdem – mit 0 Watt und dem Vermerk «deactivated». Das ist kein
+    Messwert: Dann gilt None.
+    """
     match = re.search(r"Instantaneous power reading:\s*(\d+)\s*Watts", text)
-    return int(match.group(1)) if match else None
+    if not match or re.search(r"Power reading state is:\s*deactivated", text):
+        return None
+    return int(match.group(1))
 
 
 def parse_events(text):
     """Ausgabe von ``ipmitool sel elist`` -> Liste von Ereignissen, in der Reihenfolge des Geräts.
 
-    Je Zeile: Nummer | Datum | Zeit | Sensor | Ereignis | Richtung. Das Datum steht als MM/TT/JJJJ da; die Zeit ist
-    die Uhr des BMC. Steht dessen Uhr nicht («Pre-Init»), bleibt ``at`` leer.
+    Je Zeile: Nummer | Datum | Zeit | Sensor | Ereignis | Richtung. Das Datum steht als MM/TT/JJJJ da, bei
+    ipmitool 1.8.19 als MM/TT/JJ; hinter der Zeit kann die Zeitzone stehen. Die Zeit ist die Uhr des BMC. Steht
+    dessen Uhr nicht («Pre-Init»), bleibt ``at`` leer.
     """
     events = []
     for line in text.splitlines():
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 5 or not re.fullmatch(r"[0-9a-fA-F]+", parts[0]):
             continue
-        date = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", parts[1])
+        date = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4}|\d{2})", parts[1])
         clock = re.match(r"(\d{2}:\d{2}:\d{2})", parts[2])
-        at = "{}-{}-{} {}".format(date.group(3), date.group(1), date.group(2), clock.group(1)) if date and clock else ""
+        year = date.group(3) if date and len(date.group(3)) == 4 else "20" + date.group(3) if date else ""
+        at = "{}-{}-{} {}".format(year, date.group(1), date.group(2), clock.group(1)) if date and clock else ""
         events.append({"record": parts[0].lower(), "at": at, "sensor": parts[3], "event": parts[4],
                        "direction": parts[5] if len(parts) > 5 else ""})
     return events
 
 
 def parse_states(text):
-    """Ausgabe von ``ipmitool sdr type …`` -> {Name: Zustand in Worten}, etwa «Presence detected».
+    """Ausgabe von ``ipmitool sdr elist`` -> {Name: {"entity", "state", "text"}}.
 
-    Je Zeile: Name | Nummer | Zustand | Einheit im Gerät | Text.
+    Je Zeile: Name | Nummer | Zustand | Baugruppe | Text. Die Baugruppe («10.1») sagt, wozu der Sensor gehört: 10 ist
+    ein Netzteil. Der Text nennt bei Sensoren ohne Messwert den Zustand in Worten, etwa «Presence detected».
     """
     found = {}
     for line in text.splitlines():
         parts = [p.strip() for p in line.split("|")]
         if len(parts) >= 5 and parts[0]:
-            found[parts[0]] = parts[4]
+            found[parts[0]] = {"entity": parts[3], "state": parts[2].lower(), "text": parts[4]}
     return found
 
 
@@ -164,7 +199,10 @@ def parse_states(text):
 # --------------------------------------------------------------------------- #
 
 def chassis(access, secret):
-    return parse_pairs(run(access, secret, ["chassis", "status"]))
+    """Stromzustand und Gehäuse. Das ist die erste Abfrage jeder Runde; sie läuft ausführlich (-v), weil ipmitool nur
+    so sagt, woran eine Sitzung scheitert. Ein zweiter Versuch zum Nachfragen wäre ein zweiter Fehlversuch am BMC –
+    und der sperrt ein Konto nach wenigen davon. Mehr als -v darf es nie sein: Ab -vv gibt ipmitool Schlüssel aus."""
+    return parse_pairs(run(access, secret, ["-v", "chassis", "status"]))
 
 
 def sensors(access, secret):
@@ -176,33 +214,48 @@ SUPPLY_BAD = ("failure detected", "ac lost", "input lost", "out-of-range", "conf
 SUPPLY_WARN = ("predictive",)
 
 
-def supplies(access, secret):
-    """Zustand der Netzteile in Worten: {Name: Text}. Leer, wenn das Gerät dazu nichts sagt."""
+SUPPLY_ENTITY = "10."       # Baugruppe «Netzteil» nach der IPMI-Norm
+
+
+def states(access, secret):
+    """Zustände der Sensoren in Worten (siehe ``parse_states``). Leer, wenn das Gerät dazu nichts sagt."""
     try:
-        return parse_states(run(access, secret, ["sdr", "type", "Power Supply"]))
+        return parse_states(run(access, secret, ["sdr", "elist"]))
     except IpmiError:
         return {}
 
 
-def with_supplies(sensor_list, states):
-    """Trägt bei den Netzteil-Sensoren den Zustand in Worten ein und leitet daraus ihren Zustand ab."""
+def with_states(sensor_list, found):
+    """Trägt bei Sensoren ohne Messwert den Zustand in Worten ein. Sensoren der Baugruppe «Netzteil» werden zu
+    ``kind`` supply, und ihr Zustand folgt dem Text: ausgefallen ist kritisch."""
     for sensor in sensor_list:
-        text = states.get(sensor["name"])
-        if text is None or sensor["kind"] != "discrete":
+        state = found.get(sensor["name"])
+        if state is None or sensor["kind"] != "discrete":
             continue
-        low = text.lower()
-        sensor["text"], sensor["kind"] = text, "supply"
-        sensor["status"] = "cr" if any(w in low for w in SUPPLY_BAD) else "nc" if any(w in low for w in SUPPLY_WARN) else \
-            "ok" if text else "na"
+        text = "" if state["text"].lower() == "no reading" else state["text"]
+        sensor["text"] = text
+        if state["state"] == "ns":
+            sensor["status"] = "na"
+        if state["entity"].startswith(SUPPLY_ENTITY):
+            low = text.lower()
+            sensor["kind"] = "supply"
+            sensor["status"] = "cr" if any(w in low for w in SUPPLY_BAD) else "nc" if any(w in low for w in SUPPLY_WARN) else \
+                "ok" if text else "na"
     return sensor_list
 
 
 def power_watts(access, secret):
-    """Stromaufnahme in Watt – oder None, wenn das Gerät sie nicht nennt (nicht jede Platine kann das)."""
+    """Stromaufnahme: (Watt, '') – oder (None, Grund), wenn das Gerät sie nicht nennt. Nicht jede Platine kann das,
+    und manche nennt sie nur einem Benutzer mit höherer Rolle."""
     try:
-        return parse_power(run(access, secret, ["dcmi", "power", "reading"]))
-    except IpmiError:
-        return None
+        out = run(access, secret, ["dcmi", "power", "reading"])
+        watts = parse_power(out)
+        if watts is not None:
+            return watts, ""
+        state = re.search(r"Power reading state is:\s*(\S+)", out)
+        return None, "Power reading state is: {}".format(state.group(1)) if state else "keine Angabe"
+    except IpmiError as exc:
+        return None, str(exc)
 
 
 def events(access, secret):

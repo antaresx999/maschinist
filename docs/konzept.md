@@ -53,6 +53,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 5 | Maschinist bekommt neben der Textkonsole eine **grafische Konsole im Browser** (Bild, Tastatur, Maus), als eigene Etappe nach der Textkonsole. Grund: Die Konsole in der Oberfläche von Supermicro ist umständlich und läuft nicht in Firefox | 2026-12-12 |
 | 6 | **Eigenständig**, Technik wie Fünfliber: Python, FastAPI, SQLite, Seiten vom Server, systemd. Das Gerüst (Anmeldung, Benutzer, Rechte, Sprachen, zweiter Faktor, Installer, CI) ist von dort übernommen – gleiche Lizenz, gleicher Autor, erprobt auf x64 und ARM | 2026-12-12 |
 | 7 | IPMI läuft über das Programm **`ipmitool`**, nicht über eine Python-Bibliothek. Gründe: Es ist das Programm, mit dem die Hersteller ihre Geräte beschreiben; jeder Aufruf lässt sich auf der Befehlszeile nachstellen, wenn ein Gerät anders antwortet als erwartet; Debian liefert es für x64 und ARM. Die Bibliothek `pyghmi` wäre der andere Weg gewesen – ihr nachgestellter BMC kennt aber weder Sensoren noch Ereignisse, und ihr Verhalten an Supermicro-Platinen liess sich hier nicht prüfen. Die Anbindung steckt in einer Datei (`app/ipmi.py`) und lässt sich tauschen | 2026-12-12 |
+| 8 | Neben IPMI liest Maschinist einen BMC auch über **Redfish** (HTTPS), wählbar je Zugang. Anlass: Der BMC einer Platine der Baureihe X13 nimmt ein Konto über seine Web-Schnittstelle an, lehnt dasselbe Konto über IPMI aber ab. Redfish liefert dieselben Werte, dazu Prozessor, Arbeitsspeicher und ein Ereignisprotokoll mit lesbaren Texten. IPMI bleibt der Weg für ältere BMC ohne Redfish | 2026-12-12 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -128,8 +129,29 @@ Grenzwerten, Zustand der Netzteile, Stromaufnahme; alle zehn Minuten das Ereigni
 Seriennummern und Firmware. Je System läuft höchstens eine Abfrage zugleich, neben dem Zeitgeber her. Antwortet ein
 BMC nicht, bleibt sein letzter Stand stehen und ist als solcher bezeichnet. Der Gesamtzustand eines Systems folgt
 den Grenzwerten, die der BMC selbst führt (Warnung, kritisch), dem Gehäuse (Lüfter- oder Stromfehler) und dem Text
-zum Zustand der Netzteile. **An echten Geräten ist nichts davon geprüft:** Die Leser sind nach dem Aufbau der
-Ausgaben von ipmitool gebaut und gegen ein nachgestelltes ipmitool mit erfundenen Werten geprüft (offene Frage 14).
+zum Zustand der Netzteile. Die Leser sind nach dem Aufbau der Ausgaben von ipmitool gebaut und gegen ein
+nachgestelltes ipmitool mit erfundenen Werten geprüft. **Am echten Gerät** läuft das Lesen seit dem 12. Dezember
+2026 an einer Supermicro-Platine der Baureihe X12, von einem Raspberry Pi aus: 33 Sensoren, alle sieben Abfragen
+zusammen in anderthalb Sekunden, die Rolle «Operator» genügt. Drei Dinge waren dort anders als angenommen und sind
+angepasst: ipmitool 1.8.19 schreibt das Jahr der Ereignisse zweistellig; die Platine führt nur die Grenzen
+«kritisch» und «nicht behebbar», keine für «Warnung» – Maschinist zeigt die Grenzen jetzt so, wie das Gerät sie
+führt; und die Stromaufnahme verweigert der BMC der Rolle «Operator»; der Rolle «Administrator» antwortet er mit 0 Watt
+und dem Vermerk «deactivated» – das Netzteil dieses Geräts misst nicht. Maschinist zeigt in beiden Fällen keinen
+Wert, sondern den Grund. Kommt gar keine Sitzung zustande, sagt ipmitool nur «Unable to establish»; Maschinist fragt darum einmal
+ausführlich nach und nennt die Ursache: Passwort abgelehnt, Benutzer unbekannt, Rolle zu hoch, keine gemeinsame
+Verschlüsselung – oder unter der Adresse antwortet kein BMC.
+
+**Redfish (Entscheid 8).** Je Zugang ist der Weg zum BMC wählbar: IPMI oder Redfish, mit demselben Benutzer und
+Passwort. Über Redfish liest Maschinist je Runde vier Seiten des BMC (System, Gehäuse, Temperaturen und Lüfter,
+Spannungen und Netzteile) über eine HTTPS-Verbindung; an den zwei geprüften Geräten dauert das eine halbe Sekunde.
+Der Stand hat dieselbe Form wie bei IPMI, die Messwerte laufen beim Wechsel des Wegs weiter, das Ereignisprotokoll
+wird neu gelesen. Für den Gesamtzustand zählt zusätzlich das Urteil des BMC über System und Gehäuse – er sieht mehr
+als die Sensoren, etwa ein geöffnetes Gehäuse. Das Zertifikat eines BMC ist selbst ausgestellt und lässt sich nicht
+gegen eine Stelle prüfen: Maschinist merkt sich beim ersten Mal seinen Fingerabdruck und sendet das Passwort
+später nur einem Gerät, das dasselbe Zertifikat zeigt; den Zugang neu zu speichern heisst, das Zertifikat neu zu
+merken. Nach einer abgelehnten Anmeldung – auf beiden Wegen – versucht Maschinist es von selbst erst nach einer
+Viertelstunde wieder, weil ein BMC ein Konto nach wenigen Fehlversuchen sperrt. Was noch offen
+ist, steht in Frage 14.
 
 **Was IPMI liefert – und was nicht.** Der BMC misst die Hardware: Temperaturen, Lüfterdrehzahlen, Spannungen,
 Zustand der Netzteile, je nach Platine die Stromaufnahme. Er führt ein Ereignisprotokoll (Speicherfehler,
@@ -275,7 +297,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 |---|---|---|
 | E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0) |
 | E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
-| E2 | IPMI lesen: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.3.0), gegen einen nachgestellten BMC geprüft; an echten Geräten noch nicht |
+| E2 | BMC lesen über IPMI oder Redfish: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.4.0); an Platinen der Baureihen X12 und X13 geprüft, Rest siehe Frage 14 |
 | E3 | IPMI schalten und einstellen: ein, aus, Reset, Startgerät, Lampe; Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart | offen |
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
@@ -327,4 +349,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
 | 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |
-| 14 | IPMI an echten Geräten prüfen: ob `ipmitool` die drei Supermicro-Platinen so beantwortet, wie die Leser es erwarten (Namen und Zustände der Sensoren, Text zum Zustand der Netzteile, Stromaufnahme über DCMI, Ereignisprotokoll); wie lange eine Abfrage dauert (davon hängt ab, ob die Minute als Takt hält oder ein Zwischenspeicher für die Sensorbeschreibungen nötig ist); ob die Rolle «Operator» genügt. Für die Tests wäre ein echter Mitschnitt der Ausgaben wertvoll – Seriennummern darin ersetzt | E2 |
+| 14 | BMC an echten Geräten, Rest: die dritte Supermicro-Platine (ältere Baureihen antworten langsamer, nennen Grenzen und Zustände teils anders und haben oft kein Redfish); der Text zu einem ausgefallenen Netzteil ist auf beiden Wegen nur nachgestellt geprüft; warum der BMC der X13-Platine Konten über IPMI ablehnt, die er über Redfish annimmt, ist ungeklärt – dort liest Maschinist über Redfish | E2 |

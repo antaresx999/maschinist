@@ -6,14 +6,15 @@
 <div class="page-head">
   <div>
     <h1>{{ entry.name }} <span class="tag level-{{ entry.level }}">{{ t('ipmi.level_' ~ entry.level) }}</span>{% if entry.power %} <span class="tag {{ 'grey' if entry.power == 'off' }}">{{ t('ipmi.power_' ~ entry.power) }}</span>{% endif %}</h1>
-    <p class="muted">{{ entry.group_name or t('sys.no_group') }} · BMC {{ entry.bmc_address }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
+    <p class="muted">{{ entry.group_name or t('sys.no_group') }} · BMC {{ entry.bmc_address }} · {{ t('sys.protocol_' ~ entry.protocol) }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
   </div>
   <form method="post" action="/ipmi/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
 </div>
 {% if entry.level == 'pending' %}
 <p class="notice">{{ t('ipmi.pending_text') }}</p>
-{% elif entry.level == 'down' %}
-<p class="notice warn">{{ t('ipmi.down_text', reason=entry.error) }}{% if entry.read_at %} {{ t('ipmi.last_read', when=entry.read_at|dt) }}{% endif %}</p>
+{% elif entry.level in ('down', 'denied') %}
+<p class="notice warn">{% if entry.cause %}<b>{{ t('ipmi.cause_' ~ entry.cause) }}</b> {{ t('ipmi.tool_says', reason=entry.error) }}{% else %}{{ t('ipmi.down_text', reason=entry.error) }}{% endif %}{% if entry.read_at %} {{ t('ipmi.last_read', when=entry.read_at|dt) }}{% endif %}</p>
+{% if entry.paused %}<p class="hint">{{ t('ipmi.auth_pause') }}</p>{% endif %}
 {% elif entry.stale %}
 <p class="notice warn">{{ t('ipmi.stale_text') }}</p>
 {% endif %}
@@ -57,16 +58,18 @@
 </table></div>
 {% endfor %}
 
-{% if groups.supplies or entry.watts is not none %}
+{% if groups.supplies or entry.watts is not none or entry.watts_note %}
 <div class="section-row"><h2>{{ t('ipmi.supplies') }}</h2></div>
 <div class="card table-card"><table class="table">
   <tbody>
   {% for s in groups.supplies %}
   <tr><td>{{ s.name }}</td><td>{{ s.text or '–' }}</td><td>{{ state(s) }}</td></tr>
   {% endfor %}
-  {% if entry.watts is not none %}<tr><td><a href="/ipmi/{{ entry.id }}?wert={{ POWER|urlencode }}&amp;zeit={{ span }}">{{ t('ipmi.watts') }}</a></td><td>{{ entry.watts }} W</td><td></td></tr>{% endif %}
+  {% if entry.watts is not none %}<tr><td><a href="/ipmi/{{ entry.id }}?wert={{ POWER|urlencode }}&amp;zeit={{ span }}">{{ t('ipmi.watts') }}</a></td><td>{{ entry.watts }} W</td><td></td></tr>
+  {% elif entry.watts_note %}<tr><td>{{ t('ipmi.watts') }}</td><td class="sub">{{ t('ipmi.watts_none', reason=entry.watts_note) }}</td><td></td></tr>{% endif %}
   </tbody>
 </table></div>
+{% if entry.watts is none and entry.watts_note %}<p class="hint">{{ t('ipmi.watts_hint') }}</p>{% endif %}
 {% endif %}
 
 {% if entry.chassis %}
@@ -80,7 +83,7 @@
 <details class="card" data-remember="ipmi-weitere">
   <summary>{{ t('ipmi.more_sensors', n=(groups.discrete|length + groups.absent|length)) }}</summary>
   <div class="kv">
-    {% for s in groups.discrete %}<span>{{ s.name }}</span><b class="mono">{{ s.raw }}</b>{% endfor %}
+    {% for s in groups.discrete %}<span>{{ s.name }}</span><b>{{ s.text or '–' }} <span class="sub mono">{{ s.raw }}</span></b>{% endfor %}
     {% for s in groups.absent %}<span>{{ s.name }}</span><b>{{ t('ipmi.status_na') }}</b>{% endfor %}
   </div>
   <p class="hint">{{ t('ipmi.discrete_hint') }}</p>
@@ -93,7 +96,7 @@
   <thead><tr><th>{{ t('ipmi.event_time') }}</th><th>{{ t('ipmi.sensor') }}</th><th>{{ t('ipmi.event') }}</th><th class="hide-sm">{{ t('ipmi.event_direction') }}</th></tr></thead>
   <tbody>
   {% for ev in events %}
-  <tr><td class="nowrap">{{ ev.at or t('ipmi.event_no_time') }}</td><td>{{ ev.sensor }}</td><td>{{ ev.event }}</td><td class="hide-sm sub">{{ ev.direction }}</td></tr>
+  <tr><td class="nowrap">{{ ev.at or t('ipmi.event_no_time') }}</td><td>{{ ev.sensor }}</td><td>{{ ev.event or '–' }}</td><td class="hide-sm sub">{{ ev.direction }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
@@ -110,6 +113,7 @@
     {% for key in ['Product Manufacturer', 'Product Part Number', 'Product Serial', 'Board Product', 'Board Serial', 'Chassis Part Number', 'Chassis Serial'] %}
     {% if inv.fru.get(key) %}<span>{{ key }}</span><b>{{ inv.fru[key] }}</b>{% endif %}
     {% endfor %}
+    {% for key, value in (inv.system or {}).items() %}<span>{{ key }}</span><b>{{ value }}</b>{% endfor %}
     {% for key in ['Manufacturer Name', 'Firmware Revision', 'IPMI Version'] %}
     {% if inv.bmc.get(key) %}<span>BMC · {{ key }}</span><b>{{ inv.bmc[key] }}</b>{% endif %}
     {% endfor %}

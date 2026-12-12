@@ -168,9 +168,9 @@ pre.log { margin: 0; padding: .8rem 1rem; background: var(--bg); border: 1px sol
 /* IPMI */
 .tag.level-ok { background: color-mix(in srgb, var(--pos) 14%, transparent); color: var(--pos); }
 .tag.level-warning { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
-.tag.level-critical, .tag.level-down { background: color-mix(in srgb, var(--neg) 14%, transparent); color: var(--neg); }
+.tag.level-critical, .tag.level-down, .tag.level-denied { background: color-mix(in srgb, var(--neg) 14%, transparent); color: var(--neg); }
 .tag.level-pending { background: var(--bg); color: var(--muted); }
-.card.tile.state-critical, .card.tile.state-down { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
+.card.tile.state-critical, .card.tile.state-down, .card.tile.state-denied { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
 .card.tile.state-warning { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .kv b .sub { font-weight: 400; }
 .neg { color: var(--neg); }

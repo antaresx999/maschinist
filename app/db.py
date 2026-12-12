@@ -174,10 +174,30 @@ CREATE TABLE samples (
 ) WITHOUT ROWID;
 """
 
+# Schritt 4: Das Ereignisprotokoll der Geräte neu einlesen. Bis Fassung 0.3.0 verstand der Leser das Datum von
+# ipmitool 1.8.19 nicht (MM/TT/JJ); die Einträge standen ohne Zeit da. Die Ereignisse liegen im Gerät – die nächste
+# Abfrage holt sie wieder, diesmal mit Zeit.
+V4 = """
+DELETE FROM bmc_events;
+UPDATE bmc_state SET events_at = NULL;
+"""
+
+# Schritt 5: Stromaufnahme von 0 Watt entfernen. Geräte ohne Messung im Netzteil antworten mit 0 Watt und dem Vermerk
+# «deactivated»; bis hierher hielt Maschinist das als Messwert fest.
+V5 = """
+DELETE FROM samples WHERE metric = 'ipmi:Stromaufnahme' AND value = 0;
+UPDATE bmc_state SET watts = NULL WHERE watts = 0;
+"""
+
+# Schritt 6: die Ursache, wenn ein BMC keine Sitzung zulässt ('password', 'user', 'privilege', 'cipher', 'silent' oder leer)
+V6 = """
+ALTER TABLE bmc_state ADD COLUMN cause TEXT NOT NULL DEFAULT '';
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6]
 
 
 def connect():

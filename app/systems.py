@@ -23,7 +23,8 @@ class Invalid(ValueError):
 # options: weitere Angaben der Art mit ihren erlaubten Werten (privilege: die Rolle des Benutzers am BMC).
 KINDS = {
     "bmc": {"port": 623, "user": re.compile(r"[\x21-\x7e]{1,16}"), "secret": re.compile(r"[\x20-\x7e]{1,20}"),
-            "options": {"privilege": ("USER", "OPERATOR", "ADMINISTRATOR")}},
+            "options": {"privilege": ("USER", "OPERATOR", "ADMINISTRATOR"), "protocol": ("ipmi", "redfish")},
+            "ports": {"ipmi": 623, "redfish": 443}},
 }
 
 NAME_MAX, NOTE_MAX, TAGS_MAX, TAG_MAX = 60, 2000, 12, 30
@@ -176,6 +177,10 @@ def save_access(conn, system_id, kind, form):
     port = _int(form.get("port")) if str(form.get("port") or "").strip() else spec["port"]
     if port is None or not 1 <= port <= 65535:
         raise Invalid("sys.err_port")
+    # Der Weg zum BMC bringt seinen Port mit. Steht noch der übliche Port des anderen Wegs da, gilt der eigene.
+    ports, way = spec.get("ports", {}), str(form.get("protocol") or "")
+    if way in ports and port in ports.values():
+        port = ports[way]
     username = str(form.get("username") or "").strip()
     if not spec["user"].fullmatch(username):
         raise Invalid("sys.err_user_" + kind)

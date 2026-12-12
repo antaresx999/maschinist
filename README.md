@@ -7,8 +7,8 @@ Italienisch, Französisch oder Englisch.
 > **Stand: im Aufbau.** Gebaut sind das Gerüst (E0: Anmeldung, Benutzer mit Rechten je Modul, vier Sprachen, zweiter
 > Faktor, Übersicht, Installer) und die Grundlage (E1: Systeme mit Gruppen und Zugängen, verschlüsselte
 > Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Vom Modul IPMI ist das Lesen
-> gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf) – geprüft gegen einen
-> nachgestellten BMC, noch nicht an echten Geräten. Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
+> Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13. Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -70,6 +70,19 @@ IPMI_PASSWORD='…' ipmitool -I lanplus -H <adresse-des-bmc> -U <benutzer> -E -L
 Dieselbe Zeile mit `chassis status`, `sdr type "Power Supply"`, `dcmi power reading`, `sel elist`, `mc info` oder
 `fru print 0` statt `sensor` zeigt die übrigen Abfragen. Der BMC braucht dafür IPMI über das Netz (UDP-Port 623)
 und einen Benutzer für Maschinist; die Rolle «Operator» genügt. Die BMC gehören in ein eigenes Verwaltungsnetz.
+
+### Redfish statt IPMI
+
+Je Zugang lässt sich der Weg zum BMC wählen. **Redfish** nutzt die Web-Schnittstelle des BMC über HTTPS (Port 443),
+mit demselben Benutzer und Passwort – für BMC, die IPMI über das Netz nicht oder nicht zuverlässig anbieten. Es
+liefert dieselben Werte, dazu Prozessor, Arbeitsspeicher und ein Ereignisprotokoll mit lesbaren Texten.
+
+Das Zertifikat eines BMC ist fast immer selbst ausgestellt. Maschinist merkt sich darum beim ersten Mal seinen
+Fingerabdruck und sendet das Passwort später nur einem Gerät, das dasselbe Zertifikat zeigt. Wird das Zertifikat
+erneuert, speichert man den Zugang neu.
+
+Lehnt ein BMC die Anmeldung ab, nennt Maschinist den Grund und versucht es von selbst erst nach einer Viertelstunde
+wieder: Ein BMC sperrt ein Konto nach wenigen Fehlversuchen.
 
 ## Protokoll und Aufträge
 

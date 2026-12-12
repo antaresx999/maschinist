@@ -9,12 +9,15 @@ import logging
 import threading
 import time
 
-from . import config, db, ipmi, metrics, modules, systems, tasks, vault
+from . import config, db, ipmi, metrics, modules, redfish, systems, tasks, vault
 
 log = logging.getLogger("maschinist.bmc")
 
 EVENTS_EVERY = 600          # Ereignisprotokoll des Geräts: alle zehn Minuten
 INVENTORY_EVERY = 6 * 3600  # Typ, Seriennummern, Firmware: alle sechs Stunden
+AUTH_CAUSES = ("password", "user", "privilege")      # der BMC hat die Anmeldung abgelehnt
+AUTH_RETRY = 900            # so lange wartet Maschinist danach, bevor es von selbst wieder versucht
+SILENT_AFTER = 6            # scheitert die Sitzung erst nach so vielen Sekunden, hat unter der Adresse niemand geantwortet
 STALE = 5                   # nach so vielen Abfrage-Perioden ohne neuen Stand gilt er als veraltet
 PREFIX = "ipmi:"            # Vorspann der Messwerte dieses Moduls
 WATTS = PREFIX + "Stromaufnahme"
@@ -34,11 +37,30 @@ def _age(conn, column, system_id):
     return row[0] if row and row[0] is not None else None
 
 
-def _failed(conn, system_id, text):
-    """Hält fest, dass die Abfrage gescheitert ist. Der letzte gelesene Stand bleibt daneben stehen."""
-    conn.execute("INSERT INTO bmc_state (system_id, ok, error) VALUES (?, 0, ?) ON CONFLICT(system_id) DO UPDATE SET "
-                 "checked_at=datetime('now'), ok=0, error=excluded.error", (system_id, text[:500]))
+def _failed(conn, system_id, text, cause=""):
+    """Hält fest, dass die Abfrage gescheitert ist – und woran, soweit bekannt. Der letzte gelesene Stand bleibt stehen."""
+    conn.execute("INSERT INTO bmc_state (system_id, ok, error, cause) VALUES (?, 0, ?, ?) ON CONFLICT(system_id) DO UPDATE SET "
+                 "checked_at=datetime('now'), ok=0, error=excluded.error, cause=excluded.cause", (system_id, text[:500], cause))
     return False
+
+
+def _read_ipmi(access, secret, want_events, want_inventory):
+    """Eine Runde über IPMI – in derselben Form, die ``redfish.read`` zurückgibt."""
+    started = time.monotonic()
+    try:
+        chassis = ipmi.chassis(access, secret)
+        sensors = ipmi.with_states(ipmi.sensors(access, secret), ipmi.states(access, secret))
+        watts, watts_note = ipmi.power_watts(access, secret)
+        events = ipmi.events(access, secret) if want_events else None
+        inventory = ipmi.inventory(access, secret) if want_inventory else None
+    except ipmi.IpmiError as exc:
+        # keine Sitzung, und ipmitool nennt keinen Grund: Hat es lange gedauert, hat dort niemand geantwortet
+        if not exc.cause and ipmi.NO_SESSION in str(exc) and time.monotonic() - started > SILENT_AFTER:
+            exc.cause = "silent"
+        raise
+    level, causes = ipmi.health(sensors, chassis)
+    return {"power": chassis.get("System Power", "").lower(), "chassis": chassis, "sensors": sensors, "watts": watts,
+            "watts_note": watts_note, "level": level, "causes": causes, "events": events, "inventory": inventory, "pin": ""}
 
 
 def poll(system_id, force=False):
@@ -55,34 +77,49 @@ def poll(system_id, force=False):
                 return None
             access["options"] = json.loads(access.get("options") or "{}")
             events_age, inventory_age = _age(conn, "events_at", system_id), _age(conn, "inventory_at", system_id)
+            # Hat der BMC die Anmeldung abgelehnt, wartet Maschinist, bevor es von selbst wieder anklopft: Ein BMC sperrt
+            # ein Konto nach wenigen Fehlversuchen. Sofort geht es weiter, sobald der Zugang geändert ist – oder auf Knopfdruck.
+            last = conn.execute("SELECT cause, checked_at, data, strftime('%s','now') - strftime('%s', checked_at) AS age "
+                                "FROM bmc_state WHERE system_id=?", (system_id,)).fetchone()
+            before = json.loads(last["data"] or "{}").get("protocol", "") if last else ""
+            if (not force and last and last["cause"] in AUTH_CAUSES and last["age"] < AUTH_RETRY
+                    and access["changed_at"] < last["checked_at"]):
+                return None
             try:
                 secret = systems.secret_of(conn, system_id, "bmc")
             except vault.VaultError as exc:       # etwa nach einer Wiederherstellung ohne den passenden Schlüssel
                 return _failed(conn, system_id, str(exc))
+        protocol = access["options"].get("protocol") or "ipmi"
+        switched = bool(before) and before != protocol          # anderer Weg als zuletzt: Ereignisse und Hardware neu lesen
+        want_events = force or switched or events_age is None or events_age >= EVENTS_EVERY
+        want_inventory = force or switched or inventory_age is None or inventory_age >= INVENTORY_EVERY
         try:
-            chassis = ipmi.chassis(access, secret)
-            sensors = ipmi.with_supplies(ipmi.sensors(access, secret), ipmi.supplies(access, secret))
-            watts = ipmi.power_watts(access, secret)
-            events = ipmi.events(access, secret) if force or events_age is None or events_age >= EVENTS_EVERY else None
-            inventory = ipmi.inventory(access, secret) if force or inventory_age is None or inventory_age >= INVENTORY_EVERY else None
+            found = (redfish.read if protocol == "redfish" else _read_ipmi)(access, secret, want_events, want_inventory)
         except ipmi.IpmiError as exc:
             with db.get() as conn:
-                return _failed(conn, system_id, str(exc))
-        level, causes = ipmi.health(sensors, chassis)
-        power = chassis.get("System Power", "").lower()
-        data = json.dumps({"sensors": sensors, "chassis": chassis, "causes": causes})
+                return _failed(conn, system_id, str(exc), exc.cause)
+        sensors, watts, events, inventory = found["sensors"], found["watts"], found["events"], found["inventory"]
+        level, power = found["level"], found["power"]
+        data = json.dumps({"sensors": sensors, "chassis": found["chassis"], "causes": found["causes"],
+                           "watts_note": found["watts_note"], "protocol": protocol})
         with db.get() as conn:
             if not conn.execute("SELECT 1 FROM systems WHERE id=?", (system_id,)).fetchone():
                 return None                       # inzwischen gelöscht
             conn.execute(
                 "INSERT INTO bmc_state (system_id, ok, error, power, health, watts, data, read_at) "
                 "VALUES (?, 1, '', ?, ?, ?, ?, datetime('now')) ON CONFLICT(system_id) DO UPDATE SET "
-                "checked_at=datetime('now'), ok=1, error='', power=excluded.power, health=excluded.health, "
+                "checked_at=datetime('now'), ok=1, error='', cause='', power=excluded.power, health=excluded.health, "
                 "watts=excluded.watts, data=excluded.data, read_at=excluded.read_at",
                 (system_id, power if power in ("on", "off") else "", level, watts, data))
             values = {PREFIX + s["name"]: s["value"] for s in sensors if s["kind"] in GROUPS}
             values[WATTS] = watts
             metrics.store(conn, system_id, values)
+            if switched:                          # die Einträge des anderen Wegs tragen andere Nummern und Texte
+                conn.execute("DELETE FROM bmc_events WHERE system_id=?", (system_id,))
+            if found["pin"] and not access["options"].get("tls_pin"):
+                # beim ersten Mal das Zertifikat merken; wer den Zugang neu speichert, lässt es neu merken
+                conn.execute("UPDATE accesses SET options=? WHERE system_id=? AND kind='bmc'",
+                             (json.dumps(dict(access["options"], tls_pin=found["pin"])), system_id))
             if events is not None:
                 conn.executemany(
                     "INSERT OR IGNORE INTO bmc_events (system_id, record, at, sensor, event, direction) VALUES (?,?,?,?,?,?)",
@@ -124,21 +161,25 @@ def _shape(row):
     row["sensors"] = data.get("sensors", [])
     row["chassis"] = data.get("chassis", {})
     row["causes"] = data.get("causes", [])
+    row["watts_note"] = data.get("watts_note", "")
+    row["protocol"] = json.loads(row.pop("access_options", None) or "{}").get("protocol") or "ipmi"
+
     row["inventory"] = json.loads(row.get("inventory") or "{}")
+    row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
     limit = max(config.IPMI_SECONDS, 60) * STALE
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > limit
     # Gesamtzustand für Anzeige und Zählung: keine Antwort wiegt schwerer als jeder Sensor
     if row["checked_at"] is None:
         row["level"] = "pending"
-    elif not row["ok"]:
-        row["level"] = "down"
+    elif not row["ok"]:      # geantwortet und abgelehnt ist etwas anderes als gar keine Antwort
+        row["level"] = "denied" if row["paused"] else "down"
     else:
         row["level"] = row["health"] or "ok"
     return row
 
 
-SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS bmc_address, "
-          "b.checked_at, b.ok, b.error, b.power, b.health, b.watts, b.data, b.read_at, b.inventory, b.inventory_at, b.events_at, "
+SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS bmc_address, a.options AS access_options, "
+          "b.checked_at, b.ok, b.error, b.cause, b.power, b.health, b.watts, b.data, b.read_at, b.inventory, b.inventory_at, b.events_at, "
           "strftime('%s','now') - strftime('%s', b.checked_at) AS age "
           "FROM systems s JOIN accesses a ON a.system_id=s.id AND a.kind='bmc' "
           "LEFT JOIN system_groups g ON g.id=s.group_id LEFT JOIN bmc_state b ON b.system_id=s.id ")
@@ -180,7 +221,7 @@ def events(conn, system_id, limit=50):
 def counts(conn):
     entries = overview(conn)
     return {"total": len(entries), "trouble": sum(1 for e in entries if e["level"] in ("warning", "critical")),
-            "down": sum(1 for e in entries if e["level"] == "down")}
+            "down": sum(1 for e in entries if e["level"] in ("down", "denied"))}
 
 
 def _summary(conn, user, t):

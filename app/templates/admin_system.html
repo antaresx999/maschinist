@@ -44,6 +44,12 @@
       <label>{{ t('login.username') }}<input name="username" value="{{ a.username if a }}" maxlength="16" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <label>{{ t('login.password') }}<input type="password" name="secret" maxlength="20" autocomplete="new-password"{{ '' if a and a.has_secret else ' required' }} placeholder="{{ t('sys.secret_set') if a and a.has_secret }}"></label>
     </div>
+    <label class="narrow-field">{{ t('sys.protocol') }}
+      <select name="protocol">
+        {% for p in kinds.bmc.options.protocol %}<option value="{{ p }}"{{ ' selected' if (a.opts.protocol if a and a.opts.protocol else 'ipmi') == p }}>{{ t('sys.protocol_' ~ p) }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="hint">{{ t('sys.protocol_hint') }}</p>
     <label class="narrow-field">{{ t('sys.privilege') }}
       <select name="privilege">
         {% for p in kinds.bmc.options.privilege %}<option value="{{ p }}"{{ ' selected' if (a.opts.privilege if a and a.opts.privilege else 'OPERATOR') == p }}>{{ t('sys.privilege_' ~ p|lower) }}</option>{% endfor %}
