@@ -194,10 +194,96 @@ V6 = """
 ALTER TABLE bmc_state ADD COLUMN cause TEXT NOT NULL DEFAULT '';
 """
 
+# Schritt 7: Watchdog und Benachrichtigungen (Etappe E4)
+V7 = """
+-- Einstellungen des Programms als Name und Wert
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Erreichbarkeit von aussen je System: Ping und Ports; Wartung: bis zu diesem Zeitpunkt (UTC) gehen keine Meldungen hinaus
+ALTER TABLE systems ADD COLUMN watch_ping INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE systems ADD COLUMN watch_ports TEXT NOT NULL DEFAULT '';
+ALTER TABLE systems ADD COLUMN maintenance_until TEXT;
+
+CREATE TABLE reach_state (
+    system_id  INTEGER PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    data       TEXT NOT NULL DEFAULT '{}'      -- {"ping": true|false|null, "ports": {"22": true}}
+);
+
+-- Regeln: Fehlt die Zeile, gilt die Vorgabe aus app/watch.py
+CREATE TABLE watch_rules (
+    kind     TEXT PRIMARY KEY,
+    enabled  INTEGER NOT NULL,
+    after    INTEGER NOT NULL,               -- so viele Messungen in Folge muss der Zustand anhalten
+    severity TEXT NOT NULL CHECK (severity IN ('warning','critical'))
+);
+
+-- Zähler je System und Regel: wie oft in Folge schlecht, wie oft in Folge gut
+CREATE TABLE watch_state (
+    system_id INTEGER NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL,
+    key       TEXT NOT NULL DEFAULT '',      -- bei Ports die Nummer
+    bad       INTEGER NOT NULL DEFAULT 0,
+    good      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (system_id, kind, key)
+);
+
+-- Störungen: offen, solange closed_at leer ist. Der Name des Systems steht als Text da, damit die Störung bleibt,
+-- auch wenn das System gelöscht ist.
+CREATE TABLE incidents (
+    id          INTEGER PRIMARY KEY,
+    system_id   INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+    system_name TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL,
+    key         TEXT NOT NULL DEFAULT '',
+    severity    TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    opened_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    seen_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    closed_at   TEXT,
+    notified_at TEXT,                         -- letzte Meldung (für die Wiederholung)
+    silent      INTEGER NOT NULL DEFAULT 0    -- während einer Wartung entstanden: keine Meldungen, auch nicht beim Ende
+);
+CREATE INDEX idx_incidents_open ON incidents(closed_at, system_id);
+CREATE INDEX idx_incidents_system ON incidents(system_id);
+
+-- Kanäle für Meldungen. secret (Passwort des Mailservers, Schlüssel bei Gotify) ist mit dem Tresor verschlüsselt.
+CREATE TABLE notify_channels (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('email','gotify')),
+    name          TEXT NOT NULL,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    only_critical INTEGER NOT NULL DEFAULT 0,
+    config        TEXT NOT NULL DEFAULT '{}',
+    secret        TEXT NOT NULL DEFAULT '',
+    last_ok       TEXT,
+    last_error    TEXT NOT NULL DEFAULT ''
+);
+
+-- Ausgang: Meldungen, die hinausgehen sollen. Bleibt sent_at leer, wird es wieder versucht (bis tries erschöpft ist).
+CREATE TABLE notify_outbox (
+    id          INTEGER PRIMARY KEY,
+    channel_id  INTEGER NOT NULL REFERENCES notify_channels(id) ON DELETE CASCADE,
+    incident_id INTEGER REFERENCES incidents(id) ON DELETE CASCADE,
+    event       TEXT NOT NULL,                -- open, close, repeat
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    next_try    TEXT NOT NULL DEFAULT (datetime('now')),
+    tries       INTEGER NOT NULL DEFAULT 0,
+    sent_at     TEXT,
+    error       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_outbox_pending ON notify_outbox(sent_at, next_try);
+CREATE INDEX idx_outbox_channel ON notify_outbox(channel_id);
+CREATE INDEX idx_outbox_incident ON notify_outbox(incident_id);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7]
 
 
 def connect():
@@ -223,6 +309,17 @@ def get():
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+    finally:
+        conn.close()
+
+
+@contextmanager
+def read():
+    """Verbindung nur zum Lesen, ohne Transaktion: Sie wartet auf niemanden und hält niemanden auf – auch dann nicht,
+    wenn dieselbe Anfrage schon eine Verbindung mit Transaktion offen hat."""
+    conn = connect()
+    try:
+        yield conn
     finally:
         conn.close()
 

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.notify') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.notify') }}</h1>
+    <p class="muted">{{ t('ntf.intro') }}</p>
+  </div>
+  <a class="btn" href="/stoerungen">{{ t('nav.incidents') }}</a>
+</div>
+
+<div class="section-row"><h2>{{ t('ntf.channels') }}</h2>
+  <span><a class="btn sm" href="/admin/meldungen/kanal/neu?art=email">{{ t('ntf.new_email') }}</a> <a class="btn sm" href="/admin/meldungen/kanal/neu?art=gotify">{{ t('ntf.new_gotify') }}</a></span>
+</div>
+{% if channels %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('sys.name') }}</th><th>{{ t('ntf.kind') }}</th><th>{{ t('ntf.sends') }}</th><th>{{ t('ntf.last') }}</th><th></th></tr></thead>
+  <tbody>
+  {% for c in channels %}
+  <tr class="{{ 'muted-row' if not c.enabled }}">
+    <td><b>{{ c.name }}</b>{% if not c.enabled %}<div class="sub warn">{{ t('ntf.disabled') }}</div>{% endif %}</td>
+    <td>{{ t('ntf.kind_' ~ c.kind) }}<div class="sub">{{ c.config.recipients|join(', ') if c.kind == 'email' else c.config.url }}</div></td>
+    <td>{{ t('ntf.only_critical_short') if c.only_critical else t('ntf.all_short') }}</td>
+    <td>{% if c.last_error %}<span class="tag state-error">{{ t('audit.failed') }}</span><div class="sub">{{ c.last_error }}</div>{% elif c.last_ok %}<span class="tag state-new">{{ t('audit.ok') }}</span><div class="sub">{{ c.last_ok|dt }}</div>{% else %}<span class="sub">{{ t('ntf.never') }}</span>{% endif %}{% if c.waiting %}<div class="sub warn">{{ t('ntf.waiting_n', n=c.waiting) }}</div>{% endif %}</td>
+    <td class="row-actions"><a class="btn sm" href="/admin/meldungen/kanal/{{ c.id }}">{{ t('users.edit') }}</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="card empty"><h2>{{ t('ntf.none_title') }}</h2><p class="muted">{{ t('ntf.none_text') }}</p></div>
+{% endif %}
+
+<form class="card" method="post" action="/admin/meldungen" id="regeln">
+  <h2>{{ t('watch.rules') }}</h2>
+  <p class="muted">{{ t('watch.rules_text') }}</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="rules">
+  <div class="table-card"><table class="table">
+    <thead><tr><th>{{ t('watch.rule') }}</th><th class="center">{{ t('watch.enabled') }}</th><th>{{ t('watch.after') }}</th><th>{{ t('watch.severity') }}</th></tr></thead>
+    <tbody>
+    {% for kind, rule in rules.items() %}
+    <tr>
+      <th scope="row">{{ t('watch.kind_' ~ kind) }}<div class="sub">{{ t('watch.hint_' ~ kind) }}</div></th>
+      <td class="center"><input type="checkbox" name="enabled_{{ kind }}" value="1" aria-label="{{ t('watch.kind_' ~ kind) }}: {{ t('watch.enabled') }}"{{ ' checked' if rule.enabled }}></td>
+      <td><input class="narrow-num" type="number" name="after_{{ kind }}" min="1" max="30" value="{{ rule.after }}" aria-label="{{ t('watch.kind_' ~ kind) }}: {{ t('watch.after') }}"></td>
+      <td><select name="severity_{{ kind }}" aria-label="{{ t('watch.kind_' ~ kind) }}: {{ t('watch.severity') }}">{% for s in SEVERITIES %}<option value="{{ s }}"{{ ' selected' if rule.severity == s }}>{{ t('watch.severity_' ~ s) }}</option>{% endfor %}</select></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
+</form>
+
+<form class="card" method="post" action="/admin/meldungen" id="zeiten">
+  <h2>{{ t('ntf.times') }}{% if quiet_now %} <span class="tag grey">{{ t('ntf.quiet_now') }}</span>{% endif %}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="settings">
+  <div class="row4">
+    <label>{{ t('ntf.quiet_from') }}<input type="number" name="quiet_from" min="0" max="23" value="{{ st.quiet_from }}"></label>
+    <label>{{ t('ntf.quiet_to') }}<input type="number" name="quiet_to" min="0" max="23" value="{{ st.quiet_to }}"></label>
+    <label>{{ t('ntf.repeat') }}<input type="number" name="repeat_hours" min="0" max="168" value="{{ st.repeat_hours }}"></label>
+  </div>
+  <p class="hint">{{ t('ntf.times_hint') }}</p>
+  <label>{{ t('ntf.base_url') }}<input name="base_url" value="{{ st.base_url }}" placeholder="https://maschinist.beispiel.lan" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <p class="hint">{{ t('ntf.base_url_hint') }}</p>
+  <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
+</form>
+
+{% if waiting %}
+<div class="section-row"><h2>{{ t('ntf.outbox') }}</h2></div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('audit.when') }}</th><th>{{ t('ntf.channel') }}</th><th>{{ t('ntf.what') }}</th><th>{{ t('audit.result') }}</th></tr></thead>
+  <tbody>
+  {% for o in waiting %}
+  <tr><td class="nowrap">{{ o.created_at|dt }}</td><td>{{ o.channel_name }}</td>
+    <td>{{ t('ntf.event_' ~ o.event) }}: {{ o.system_name or '–' }}{% if o.kind %} – {{ t('watch.kind_' ~ o.kind) }}{% endif %}</td>
+    <td>{% if o.tries >= max_tries %}<span class="tag state-error">{{ t('ntf.given_up') }}</span>{% else %}<span class="tag">{{ t('ntf.retry', n=o.tries) }}</span>{% endif %}{% if o.error %}<div class="sub">{{ o.error }}</div>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

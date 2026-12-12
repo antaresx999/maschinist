@@ -387,30 +387,32 @@ def test_grafik():
     assert "<circle" in single and ">7<" in single or ">8<" in single or ">7.5<" in single
 
 
-def test_schritte_4_und_5_raeumen_auf(admin, clean):
+def test_schritte_4_bis_6_mit_vorhandenen_zeilen(tmp_path, monkeypatch):
     """Bis 0.3.0 standen Ereignisse von ipmitool 1.8.19 ohne Zeit da, und 0 Watt galt als Messwert. Die Schritte 4 und 5
-    räumen das weg – geprüft über db.init, mit vorhandenen Zeilen."""
-    sid = server(admin)
-    assert bmc.poll(sid) is True
+    räumen das weg, Schritt 6 ergänzt die Ursache – geprüft über db.init an einer Datenbank auf dem Stand von Schritt 3,
+    in der schon Zeilen stehen."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "alt.db")
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:3])
+        db.init()
     with db.get() as conn:
-        conn.execute("INSERT INTO bmc_events (system_id, record, at, sensor, event, direction) VALUES (?, 'c', '', 'Unknown #0xff', '', 'Asserted')", (sid,))
-        assert conn.execute("SELECT COUNT(*) FROM bmc_events").fetchone()[0] == 6 and bmc.state(conn, sid)["events_at"]
-    raw = db.connect()
-    raw.execute("INSERT OR REPLACE INTO samples (system_id, metric, res, at, value) VALUES (?, 'ipmi:Stromaufnahme', 0, 1, 0)", (sid,))
-    raw.execute("INSERT OR REPLACE INTO samples (system_id, metric, res, at, value) VALUES (?, 'ipmi:FAN3', 0, 1, 0)", (sid,))
-    raw.execute("ALTER TABLE bmc_state DROP COLUMN cause")          # wie nach Schritt 3: Die Spalte bringt erst Schritt 6
-    raw.execute("PRAGMA user_version = 3")
-    raw.commit()
-    raw.close()
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        conn.execute("INSERT INTO systems (id, name) VALUES (1, 'Altbestand')")
+        conn.execute("INSERT INTO bmc_state (system_id, ok, power, health, watts, events_at) VALUES (1, 1, 'on', 'ok', 0, datetime('now'))")
+        conn.execute("INSERT INTO bmc_events (system_id, record, at, sensor, event, direction) VALUES (1, 'c', '', 'Unknown #0xff', '', 'Asserted')")
+        for metric, value in (("ipmi:Stromaufnahme", 0), ("ipmi:Stromaufnahme", 131), ("ipmi:FAN3", 0)):
+            conn.execute("INSERT INTO samples (system_id, metric, res, at, value) VALUES (1, ?, 0, ?, ?)", (metric, int(value) + 1, value))
     db.init()
-    with db.get() as conn:      # Schritt 5: 0 Watt war nie ein Messwert; ein Lüfter mit 0 RPM bleibt
-        assert not conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:Stromaufnahme' AND value=0").fetchone()
-        assert conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:FAN3' AND value=0").fetchone()
-        assert conn.execute("SELECT 1 FROM samples WHERE metric='ipmi:Stromaufnahme' AND value>0").fetchone()
     with db.get() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 6
-        assert conn.execute("SELECT COUNT(*) FROM bmc_events").fetchone()[0] == 0 and bmc.state(conn, sid)["events_at"] is None
-        assert bmc.state(conn, sid)["power"] == "on"                              # der übrige Stand bleibt
-    assert bmc.poll(sid) is True                                                   # die nächste Abfrage holt sie wieder, mit Zeit
-    with db.get() as conn:
-        assert [e["at"] for e in bmc.events(conn, sid)][:2] == ["2026-12-01 23:59:59", "2026-11-20 08:30:00"]
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 7
+        state = dict(conn.execute("SELECT * FROM bmc_state").fetchone())
+        # Schritt 4: Ereignisse weg, damit sie mit Zeit neu gelesen werden; der übrige Stand bleibt
+        assert conn.execute("SELECT COUNT(*) FROM bmc_events").fetchone()[0] == 0 and state["events_at"] is None and state["power"] == "on"
+        # Schritt 5: 0 Watt war nie ein Messwert; ein Lüfter mit 0 RPM bleibt
+        assert state["watts"] is None
+        assert [tuple(r) for r in conn.execute("SELECT metric, value FROM samples ORDER BY metric, value")] == [
+            ("ipmi:FAN3", 0.0), ("ipmi:Stromaufnahme", 131.0)]
+        # Schritt 6 und 7: neue Spalten mit Vorgabe, das System bleibt
+        assert state["cause"] == ""
+        row = dict(conn.execute("SELECT name, watch_ping, watch_ports, maintenance_until FROM systems").fetchone())
+        assert row == {"name": "Altbestand", "watch_ping": 0, "watch_ports": "", "maintenance_until": None}

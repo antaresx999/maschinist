@@ -6,6 +6,7 @@ einer. Das Passwort eines Zugangs liegt verschlüsselt in der Datenbank (``vault
 """
 import ipaddress
 import re
+from datetime import datetime, timezone
 
 import json
 
@@ -139,10 +140,45 @@ def save_system(conn, system_id, form):
         group_id = None
     values = (name, clean_address(form.get("address")), group_id or None, clean_tags(form.get("tags")),
               str(form.get("note") or "").strip()[:NOTE_MAX])
+    watching = None
+    if form.get("watch_form") == "1":       # die Angaben zur Überwachung stehen nur im Formular des Systems
+        try:                                 # geprüft wird alles, bevor etwas geschrieben ist
+            ports = reach_ports(form.get("watch_ports"))
+        except ValueError:
+            raise Invalid("sys.err_ports")
+        watching = (1 if form.get("watch_ping") == "1" else 0, ports, utc_from_local(form.get("maintenance_until")))
     if system_id is None:
-        return conn.execute("INSERT INTO systems (name, address, group_id, tags, note) VALUES (?,?,?,?,?)", values).lastrowid
-    conn.execute("UPDATE systems SET name=?, address=?, group_id=?, tags=?, note=? WHERE id=?", values + (system_id,))
+        system_id = conn.execute("INSERT INTO systems (name, address, group_id, tags, note) VALUES (?,?,?,?,?)", values).lastrowid
+    else:
+        conn.execute("UPDATE systems SET name=?, address=?, group_id=?, tags=?, note=? WHERE id=?", values + (system_id,))
+    if watching:
+        conn.execute("UPDATE systems SET watch_ping=?, watch_ports=?, maintenance_until=? WHERE id=?", watching + (system_id,))
     return system_id
+
+
+def reach_ports(text):
+    from .reach import clean_ports          # hier, weil reach seinerseits watch und damit die Datenbank braucht
+    return clean_ports(text)
+
+
+def utc_from_local(text):
+    """«2026-12-24T18:00» (Ortszeit, aus dem Formular) -> «2026-12-24 17:00:00» (UTC, für die Datenbank); leer -> None."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    try:
+        local = datetime.strptime(text[:16], "%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise Invalid("sys.err_maintenance")
+    return local.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def local_from_utc(value):
+    """Umgekehrt, für das Formular; abgelaufene Zeiten erscheinen leer."""
+    if not value:
+        return ""
+    moment = datetime.strptime(str(value)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    return "" if moment <= datetime.now(timezone.utc) else moment.astimezone().strftime("%Y-%m-%dT%H:%M")
 
 
 def delete_system(conn, system_id):

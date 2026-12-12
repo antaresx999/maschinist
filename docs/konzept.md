@@ -54,6 +54,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 6 | **Eigenständig**, Technik wie Fünfliber: Python, FastAPI, SQLite, Seiten vom Server, systemd. Das Gerüst (Anmeldung, Benutzer, Rechte, Sprachen, zweiter Faktor, Installer, CI) ist von dort übernommen – gleiche Lizenz, gleicher Autor, erprobt auf x64 und ARM | 2026-12-12 |
 | 7 | IPMI läuft über das Programm **`ipmitool`**, nicht über eine Python-Bibliothek. Gründe: Es ist das Programm, mit dem die Hersteller ihre Geräte beschreiben; jeder Aufruf lässt sich auf der Befehlszeile nachstellen, wenn ein Gerät anders antwortet als erwartet; Debian liefert es für x64 und ARM. Die Bibliothek `pyghmi` wäre der andere Weg gewesen – ihr nachgestellter BMC kennt aber weder Sensoren noch Ereignisse, und ihr Verhalten an Supermicro-Platinen liess sich hier nicht prüfen. Die Anbindung steckt in einer Datei (`app/ipmi.py`) und lässt sich tauschen | 2026-12-12 |
 | 8 | Neben IPMI liest Maschinist einen BMC auch über **Redfish** (HTTPS), wählbar je Zugang. Anlass: Der BMC einer Platine der Baureihe X13 nimmt ein Konto über seine Web-Schnittstelle an, lehnt dasselbe Konto über IPMI aber ab. Redfish liefert dieselben Werte, dazu Prozessor, Arbeitsspeicher und ein Ereignisprotokoll mit lesbaren Texten. IPMI bleibt der Weg für ältere BMC ohne Redfish | 2026-12-12 |
+| 9 | Meldungen gehen zuerst über **E-Mail und Gotify** hinaus (Antwort auf die frühere Frage 5). Weitere Kanäle – ntfy, Telegram, Webhook – lassen sich später ergänzen; der Aufbau (Kanal, Ausgang mit erneutem Versuch) ist für alle derselbe | 2026-12-12 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -279,8 +280,29 @@ zeigt Maschinist alle Befehle.
 ### Benachrichtigungen
 
 Störung und Entwarnung gehen an einen oder mehrere Kanäle: E-Mail, dazu ein Dienst fürs Handy (ntfy, Gotify,
-Telegram) und ein frei wählbarer Webhook. Je Regel wählbar, mit Ruhezeiten und Wiederholung, solange die Störung
-anhält. Welche Kanäle zuerst gebaut werden, ist offen (Frage 5).
+Telegram) und ein frei wählbarer Webhook, mit Ruhezeiten und Wiederholung, solange die Störung anhält.
+
+**Gebaut (E4, Entscheid 9): E-Mail und Gotify.**
+
+- *Regeln.* Sieben Regeln: Der BMC antwortet nicht, lehnt die Anmeldung ab, der Zustand ist kritisch oder eine
+  Warnung, der Server ist ausgeschaltet (ab Werk aus), kein Ping, ein Port ist zu. Je Regel einstellbar: ein oder
+  aus, nach wie vielen Messungen in Folge sie anschlägt, wie schwer sie wiegt. Eine einzelne verlorene Antwort ist
+  damit keine Störung; beendet ist eine Störung nach zwei guten Messungen in Folge.
+- *Erreichbarkeit.* Je System wählbar: Ping und bis zu acht TCP-Ports an der Adresse des Systems, jede Minute.
+- *Kanäle.* Beliebig viele, je Kanal ein oder aus und «nur Kritisches». Passwort des Mailservers und Schlüssel bei
+  Gotify liegen im Tresor. Eine Probe-Meldung zeigt, ob der Kanal geht, und nennt sonst den Grund in den Worten des
+  Dienstes.
+- *Ausgang.* Eine Meldung wird nicht sofort gesendet, sondern in den Ausgang gelegt. Scheitert das Senden, wird es
+  nach 1, 5, 15, 60 und 180 Minuten wieder versucht und dann aufgegeben; was wartet, steht auf der Seite.
+- *Ruhezeit.* In der Ruhezeit gehen nur kritische Meldungen hinaus. Warnungen aus dieser Zeit werden nicht
+  nachgereicht; sie stehen unter «Störungen».
+- *Wartung.* Je System «in Wartung bis»: Störungen entstehen weiter und sind zu sehen, aber es geht keine Meldung
+  hinaus – auch nicht, wenn sie nach der Wartung enden.
+- *Wiederholung.* Kritische Störungen, die andauern, werden nach einer einstellbaren Zahl Stunden wieder gemeldet.
+
+Nicht gebaut: Kanäle je Regel oder je Gruppe von Systemen wählen (heute gilt jeder Kanal für alles oder nur für
+Kritisches), Regeln auf einzelne Messwerte mit eigenen Schwellen (heute zählt das Urteil des BMC und seiner
+Grenzwerte), ntfy, Telegram und Webhook.
 
 **Wer überwacht den Maschinisten?** Fällt Maschinist selbst aus, meldet niemand etwas. Zwei Vorkehrungen: systemd
 startet den Dienst neu, wenn er sich nicht mehr meldet; und Maschinist kann regelmässig eine fremde Adresse
@@ -314,7 +336,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
 | E2 | BMC lesen über IPMI oder Redfish: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.4.0); an Platinen der Baureihen X12 und X13 geprüft, Rest siehe Frage 14 |
 | E3 | BMC schalten und einstellen: ein, herunterfahren, aus, Reset, Startgerät, Lampe, Gehäusekontakt; Lüfter-Betriebsart, Verhalten nach Stromausfall, Ereignisprotokoll leeren; Netzwerk des BMC anzeigen – über IPMI und Redfish | gebaut (0.6.0). Am echten Gerät geprüft: Lampe und Startgerät; alles andere nur gegen nachgestellte BMC. Nicht gebaut: Netzwerk des BMC ändern, Grenzwerte der Sensoren (Frage 15) |
-| E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
+| E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen (Ping, Ports), Regeln auf den Zustand des BMC, Kanäle E-Mail und Gotify, Ruhezeit, Wartung, Wiederholung | gebaut (0.7.0). Geprüft gegen einen nachgestellten Mailserver und ein nachgestelltes Gotify; an echten Diensten siehe Frage 16. Nicht gebaut: «Wer überwacht den Maschinisten?» (Aufruf einer fremden Adresse) |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | offen |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | offen |
@@ -355,7 +377,7 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 2 | Erreicht dieser Rechner das Netz der BMC (IPMI: UDP-Port 623)? | E2 |
 | 3 | Welche Supermicro-Platinen sind es (genaue Bezeichnung)? Davon hängt ab, was neben IPMI geht (Redfish), welcher Weg zur grafischen Konsole passt und was eine Lizenz verlangt | E2, E3, E6 |
 | 4 | Welcher Server darf zum Prüfen aus- und eingeschaltet werden? Je BMC braucht es einen Benutzer für Maschinist | E2, E3 |
-| 5 | Welche Kanäle für Meldungen zuerst (E-Mail, ntfy, Gotify, Telegram, Webhook)? | E4 |
+| 5 | ~~Welche Kanäle für Meldungen zuerst?~~ Beantwortet: E-Mail und Gotify (Entscheid 9) | E4 |
 | 6 | SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root? Das Bearbeiten beliebiger Konfigurationsdateien (Modul 3) verlangt praktisch Root | E7, E11 |
 | 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
 | 8 | Synology: Sollen Updates von DSM angestossen werden oder nur gemeldet? Was SNMP und die Schnittstelle von DSM an diesem Modell liefern, ist am Gerät zu prüfen | E9 |
@@ -366,3 +388,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |
 | 14 | BMC an echten Geräten, Rest: die dritte Supermicro-Platine (ältere Baureihen antworten langsamer, nennen Grenzen und Zustände teils anders und haben oft kein Redfish); der Text zu einem ausgefallenen Netzteil ist auf beiden Wegen nur nachgestellt geprüft; Schaltbefehle, Lüfter-Betriebsart und das Leeren des Ereignisprotokolls sind an keinem echten Gerät geprüft. Geklärt ist, warum der BMC der X13-Platine Konten über IPMI ablehnte: Dort war die Supermicro-Einstellung «SMC RAKP» eingeschaltet – dann nimmt der BMC nur Supermicros eigene Programme an | E2, E3 |
 | 15 | Einstellungen des BMC, die bewusst fehlen: das Netzwerk des BMC ändern (wer sich vertippt, sperrt sich aus – Maschinist zeigt es nur an) und die Grenzwerte der Sensoren ändern (nützlich etwa für langsam drehende Lüfter, geht einheitlich nur über IPMI). Ob und wie das kommen soll, ist offen. Das Verhalten nach einem Stromausfall bieten die geprüften BMC über Redfish nicht an, nur über IPMI | E3 |
+| 16 | Meldungen an echten Diensten: Der Versand ist nur gegen nachgestellte Dienste geprüft. Am echten Mailserver und am echten Gotify-Server zeigt die Probe-Meldung des Kanals, ob Adresse, Anmeldung, Verschlüsselung und Schlüssel stimmen. Offen ist auch, ob Ping auf dem Rechner von Maschinist ohne besondere Rechte geht (unter Debian üblicherweise ja) | E4 |

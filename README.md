@@ -8,7 +8,8 @@ Italienisch, Französisch oder Englisch.
 > Faktor, Übersicht, Installer) und die Grundlage (E1: Systeme mit Gruppen und Zugängen, verschlüsselte
 > Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Vom Modul IPMI ist das Lesen
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
-> Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13. Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
+> und Einstellen (E3) und der Watchdog mit Meldungen über E-Mail und Gotify (E4). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -103,6 +104,24 @@ erneuert, speichert man den Zugang neu.
 
 Lehnt ein BMC die Anmeldung ab, nennt Maschinist den Grund und versucht es von selbst erst nach einer Viertelstunde
 wieder: Ein BMC sperrt ein Konto nach wenigen Fehlversuchen.
+
+## Störungen und Meldungen
+
+Maschinist prüft jede Minute, ob die BMC antworten und wie es den Servern geht; auf Wunsch auch, ob ein System auf
+Ping antwortet und ob seine Ports offen sind (einzustellen beim System). Hält ein schlechter Zustand mehrere
+Messungen in Folge an, entsteht eine **Störung**. «Störungen» zeigt die offenen und die beendeten.
+
+Unter «Meldungen» richten Administratoren ein, wohin Störung und Entwarnung gehen:
+
+- **E-Mail:** Mailserver (SMTP) mit STARTTLS, TLS oder unverschlüsselt, mit oder ohne Anmeldung.
+- **Gotify:** Adresse des Servers und der Schlüssel einer Anwendung, die man in Gotify unter «Apps» anlegt.
+
+Jeder Kanal hat eine **Probe-Meldung**: Sie geht sofort hinaus und nennt, wenn es nicht klappt, den Grund in den
+Worten des Dienstes. Scheitert später eine Meldung, versucht Maschinist es über gut vier Stunden wieder.
+
+Dazu einstellbar: die Regeln (ein oder aus, nach wie vielen Messungen, wie schwer), eine Ruhezeit, in der nur
+Kritisches hinausgeht, die Wiederholung für kritische Störungen, die andauern, und je System eine Wartung, während
+der keine Meldung hinausgeht.
 
 ## Protokoll und Aufträge
 

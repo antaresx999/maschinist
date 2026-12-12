@@ -95,7 +95,8 @@ def clean():
     """Leerer Bestand: keine Systeme, Gruppen und Aufträge. Das Protokoll bleibt – es lässt sich nicht löschen."""
     def wipe():
         with db.get() as conn:
-            for table in ("samples", "bmc_events", "bmc_state", "accesses", "systems", "system_groups", "jobs"):
+            for table in ("notify_outbox", "notify_channels", "incidents", "watch_state", "watch_rules", "reach_state", "settings",
+                          "samples", "bmc_events", "bmc_state", "accesses", "systems", "system_groups", "jobs"):
                 conn.execute("DELETE FROM {}".format(table))
     wipe()
     yield

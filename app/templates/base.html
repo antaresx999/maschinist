@@ -18,6 +18,7 @@
     {% set p = request.url.path %}
     <nav class="mainnav" aria-label="{{ t('nav.label') }}">
       <a href="/" class="{{ 'active' if p == '/' }}">{{ t('nav.dashboard') }}</a>
+      <a href="/stoerungen" class="{{ 'active' if p == '/stoerungen' }}">{{ t('nav.incidents') }}{% if open_incidents %} <span class="count">{{ open_incidents }}</span>{% endif %}</a>
       {% for m in nav_modules %}
       <a href="{{ m.path }}" class="{{ 'active' if p.startswith(m.path) }}">{{ t('mod.' ~ m.key ~ '.name') }}</a>
       {% endfor %}
@@ -30,6 +31,7 @@
         {% if user.role == 'admin' %}
         <a href="/admin/benutzer">{{ t('nav.users') }}</a>
         <a href="/admin/systeme">{{ t('nav.systems') }}</a>
+        <a href="/admin/meldungen">{{ t('nav.notify') }}</a>
         <a href="/admin/protokoll">{{ t('nav.audit') }}</a>
         <a href="/admin/auftraege">{{ t('nav.jobs') }}</a>
         <a href="/admin/sicherung">{{ t('nav.backup') }}</a>

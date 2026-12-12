@@ -13,6 +13,7 @@ ACTIONS = [
     "system_created", "system_saved", "system_deleted",
     "access_saved", "access_deleted",
     "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm", "bmc_fan", "bmc_policy", "bmc_sel_clear",
+    "watch_rules", "notify_settings", "channel_saved", "channel_deleted", "channel_test",
     "backup_settings", "backup_host", "backup_init", "backup_run", "backup_secret", "backup_restore",
 ]
 PAGE = 100

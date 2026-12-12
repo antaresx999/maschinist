@@ -21,6 +21,14 @@
     <label>{{ t('sys.tags') }}<input name="tags" value="{{ values.tags or '' }}" maxlength="400" autocomplete="off" placeholder="{{ t('sys.tags_ph') }}"></label>
   </div>
   <label>{{ t('sys.note') }}<textarea name="note" rows="3" maxlength="2000">{{ values.note or '' }}</textarea></label>
+  <h2 class="section-title">{{ t('sys.watch_title') }}</h2>
+  <input type="hidden" name="watch_form" value="1">
+  <label class="check"><input type="checkbox" name="watch_ping" value="1"{{ ' checked' if values.watch_ping in (1, '1') }}> {{ t('sys.watch_ping') }}</label>
+  <div class="row">
+    <label>{{ t('sys.watch_ports') }}<input name="watch_ports" value="{{ values.watch_ports or '' }}" autocomplete="off" placeholder="22, 443"></label>
+    <label>{{ t('sys.maintenance') }}<input type="datetime-local" name="maintenance_until" value="{{ maintenance if maintenance is defined else (values.maintenance_until or '') }}"></label>
+  </div>
+  <p class="hint">{{ t('sys.watch_hint') }}</p>
   <div class="actions">
     <a class="btn" href="/admin/systeme">{{ t('users.cancel') }}</a>
     <button class="btn primary">{{ t('account.save') if edit else t('users.create') }}</button>

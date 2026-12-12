@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ edit.name if edit else t('ntf.new_' ~ kind) }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/admin/meldungen">{{ t('nav.notify') }}</a> ›</p>
+<div class="page-head"><h1>{{ edit.name if edit else t('ntf.new_' ~ kind) }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/admin/meldungen/kanal/{{ edit.id if edit else 'neu' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="kind" value="{{ kind }}">
+  <label>{{ t('sys.name') }}<input name="name" value="{{ name or '' }}" maxlength="60" required autocomplete="off" placeholder="{{ t('ntf.name_ph') }}"></label>
+  {% if kind == 'email' %}
+  <div class="row">
+    <label>{{ t('ntf.host') }}<input name="host" value="{{ v.host or '' }}" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="mail.beispiel.ch"></label>
+    <label>{{ t('ntf.security') }}
+      <select name="security">{% for s in SECURITY %}<option value="{{ s }}"{{ ' selected' if (v.security or 'starttls') == s }}>{{ t('ntf.security_' ~ s) }}</option>{% endfor %}</select>
+    </label>
+  </div>
+  <div class="row">
+    <label>{{ t('sys.port') }}<input type="number" name="port" min="1" max="65535" value="{{ v.port or '' }}" placeholder="587"></label>
+    <label>{{ t('login.username') }}<input name="username" value="{{ v.username or '' }}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  </div>
+  <label>{{ t('login.password') }}<input type="password" name="secret" autocomplete="new-password" placeholder="{{ t('sys.secret_set') if edit and edit.has_secret }}"></label>
+  <div class="row">
+    <label>{{ t('ntf.sender') }}<input name="sender" value="{{ v.sender or '' }}" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="maschinist@beispiel.ch"></label>
+    <label>{{ t('ntf.recipients') }}<input name="recipients" value="{{ v.recipients|join(', ') if v.recipients is iterable and v.recipients is not string else (v.recipients or '') }}" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  </div>
+  <p class="hint">{{ t('ntf.email_hint') }}</p>
+  {% else %}
+  <label>{{ t('ntf.url') }}<input name="url" value="{{ v.url or '' }}" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://gotify.beispiel.lan"></label>
+  <label>{{ t('ntf.token') }}<input type="password" name="secret" autocomplete="new-password"{{ '' if edit and edit.has_secret else ' required' }} placeholder="{{ t('sys.secret_set') if edit and edit.has_secret }}"></label>
+  <p class="hint">{{ t('ntf.gotify_hint') }}</p>
+  <label class="check"><input type="checkbox" name="verify" value="1"{{ ' checked' if v.verify is not defined or v.verify in (true, '1') }}> {{ t('ntf.verify') }}</label>
+  {% endif %}
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{ ' checked' if not edit or edit.enabled }}> {{ t('ntf.enabled') }}</label>
+  <label class="check"><input type="checkbox" name="only_critical" value="1"{{ ' checked' if edit and edit.only_critical }}> {{ t('ntf.only_critical') }}</label>
+  <div class="actions">
+    <a class="btn" href="/admin/meldungen">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('account.save') if edit else t('users.create') }}</button>
+  </div>
+</form>
+{% if edit %}
+<form class="card narrow" method="post" action="/admin/meldungen/kanal/{{ edit.id }}">
+  <h2>{{ t('ntf.test') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="test">
+  <p class="muted">{{ t('ntf.test_text') }}</p>
+  {% if edit.last_error %}<p class="hint warn">{{ t('ntf.last_error', reason=edit.last_error) }}</p>{% elif edit.last_ok %}<p class="hint">{{ t('ntf.last_ok', when=edit.last_ok|dt) }}</p>{% endif %}
+  <div class="actions"><button class="btn">{{ t('ntf.test_send') }}</button></div>
+</form>
+<form class="card narrow danger-zone" method="post" action="/admin/meldungen/kanal/{{ edit.id }}" data-confirm="{{ t('ntf.delete_confirm', name=edit.name) }}">
+  <h2>{{ t('ntf.delete') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
+  <div class="actions"><button class="btn danger">{{ t('ntf.delete') }}</button></div>
+</form>
+{% endif %}
+{% endblock %}

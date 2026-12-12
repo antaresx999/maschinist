@@ -23,6 +23,7 @@ def _load(conn, system_id):
 
 def _form_page(request, conn, row, values=None, error=None, status=200):
     ctx = {"edit": row, "values": values or row or {}, "groups": systems.groups(conn), "error": error,
+           "maintenance": (values or {}).get("maintenance_until", "") if values else systems.local_from_utc((row or {}).get("maintenance_until")),
            "accesses": systems.accesses(conn, row["id"]) if row else {}, "kinds": systems.KINDS}
     return render(request, "admin_system.html", ctx, status=status)
 

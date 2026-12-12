@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import audit, i18n, ipmi, metrics, modules, systems, tasks
+from app import audit, i18n, ipmi, metrics, modules, notify, systems, tasks, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -31,7 +31,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
@@ -46,6 +46,8 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"ipmi.fan_" + m for m in ipmi.FAN_MODES} | {"ipmi.policy_" + p.replace("-", "_") for p in ipmi.POLICIES}
     used |= {"ipmi.net_" + k for k in ("address", "mask", "gateway", "source", "mac", "vlan", "hostname")}
     used |= {"ipmi.act_" + a for a in ipmi.POWER} | {"ipmi.act_text_" + a for a in ipmi.POWER} | {"ipmi.boot_" + d for d in ipmi.BOOT}
+    used |= {"watch.kind_" + k for k in watch.KINDS} | {"watch.hint_" + k for k in watch.KINDS} | {"watch.severity_" + s for s in watch.SEVERITIES}
+    used |= {"ntf.event_" + e for e in notify.EVENTS} | {"ntf.kind_" + k for k in notify.KINDS} | {"ntf.security_" + s for s in notify.SECURITY}
     used = {k for k in used if not k.endswith((".html", ".", "_"))}   # Namen von Vorlagen und zusammengesetzte Schlüssel
     assert len(used) > 60
     missing = sorted(k for k in used if k not in i18n.TEXTS["de"])

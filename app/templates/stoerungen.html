@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.incidents') }} · {{ site_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% macro table(rows, closed) %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('audit.system') }}</th><th>{{ t('watch.rule') }}</th><th>{{ t('watch.severity') }}</th><th class="hide-sm">{{ t('audit.detail') }}</th><th>{{ t('watch.since') }}</th>{% if closed %}<th>{{ t('watch.until') }}</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for i in rows %}
+  <tr>
+    <td><b>{{ i.system_name or '–' }}</b>{% if i.silent %}<div class="sub">{{ t('watch.silent') }}</div>{% elif i.maintenance and not closed %}<div class="sub">{{ t('watch.maintenance') }}</div>{% endif %}</td>
+    <td>{{ t('watch.kind_' ~ i.kind) }}{% if i.key %} {{ i.key }}{% endif %}</td>
+    <td><span class="tag level-{{ i.severity }}">{{ t('watch.severity_' ~ i.severity) }}</span></td>
+    <td class="hide-sm sub">{{ i.detail }}</td>
+    <td class="nowrap">{{ i.opened_at|dt }}</td>
+    {% if closed %}<td class="nowrap">{{ i.closed_at|dt }}</td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.incidents') }}</h1>
+    <p class="muted">{{ t('watch.intro') }}</p>
+  </div>
+  {% if user.role == 'admin' %}<a class="btn" href="/admin/meldungen">{{ t('nav.notify') }}</a>{% endif %}
+</div>
+{% if open %}{{ table(open, false) }}{% else %}
+<div class="card empty"><h2>{{ t('watch.none_title') }}</h2><p class="muted">{{ t('watch.none_text') }}</p></div>
+{% endif %}
+
+{% if reach %}
+<div class="section-row"><h2>{{ t('watch.reach_title') }}</h2></div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('audit.system') }}</th><th>{{ t('sys.address') }}</th><th>Ping</th><th>{{ t('watch.ports') }}</th><th class="hide-sm">{{ t('watch.checked') }}</th></tr></thead>
+  <tbody>
+  {% for r in reach %}
+  <tr>
+    <td><b>{{ r.name }}</b></td><td class="mono">{{ r.address }}</td>
+    <td>{% if r.ping is none %}<span class="sub">–</span>{% else %}<span class="tag level-{{ 'ok' if r.ping else 'critical' }}">{{ t('watch.up' if r.ping else 'watch.down') }}</span>{% endif %}</td>
+    <td>{% for port, ok in r.ports.items() %}<span class="tag level-{{ 'ok' if ok else 'critical' }}">{{ port }} {{ t('watch.up' if ok else 'watch.down') }}</span> {% else %}<span class="sub">–</span>{% endfor %}</td>
+    <td class="hide-sm sub nowrap">{{ r.checked_at|dt or t('ipmi.level_pending') }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+{% if closed %}
+<div class="section-row"><h2>{{ t('watch.closed_title') }}</h2></div>
+{{ table(closed, true) }}
+{% endif %}
+{% endblock %}

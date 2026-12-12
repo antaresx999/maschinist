@@ -63,6 +63,15 @@ def submit(conn, kind, title="", user=None, system_id=None, params=None):
     return job_id
 
 
+def nudge(name, delay=2.0):
+    """Zieht eine wiederkehrende Aufgabe vor: Sie läuft in ``delay`` Sekunden statt erst nach ihrer Periode.
+    Die kurze Frist lässt dem Aufrufer Zeit, seine Änderung an der Datenbank abzuschliessen."""
+    soon = time.monotonic() + delay
+    for task in PERIODIC:
+        if task["name"] == name and task["next"] > soon:
+            task["next"] = soon
+
+
 def pending(conn, kind):
     """Wartet oder läuft schon ein Auftrag dieser Art?"""
     return bool(conn.execute("SELECT 1 FROM jobs WHERE kind=? AND state IN ('queued','running')", (kind,)).fetchone())

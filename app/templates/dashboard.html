@@ -7,6 +7,9 @@
     <p class="muted">{{ t('dash.intro') }}</p>
   </div>
 </div>
+{% if open_incidents %}
+<p class="notice warn">{{ t('watch.dash_open', n=open_incidents) }} <a href="/stoerungen">{{ t('nav.incidents') }}</a></p>
+{% endif %}
 {% if backup_state and not backup_state.configured %}
 <p class="notice">{{ t('bak.dash_none') }} <a href="/admin/sicherung">{{ t('bak.dash_setup') }}</a></p>
 {% elif backup_state and backup_state.unencrypted %}

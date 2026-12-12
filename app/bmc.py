@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 
-from . import config, db, ipmi, metrics, modules, redfish, systems, tasks, vault
+from . import config, db, ipmi, metrics, modules, redfish, systems, tasks, vault, watch
 
 log = logging.getLogger("maschinist.bmc")
 
@@ -41,6 +41,7 @@ def _failed(conn, system_id, text, cause=""):
     """Hält fest, dass die Abfrage gescheitert ist – und woran, soweit bekannt. Der letzte gelesene Stand bleibt stehen."""
     conn.execute("INSERT INTO bmc_state (system_id, ok, error, cause) VALUES (?, 0, ?, ?) ON CONFLICT(system_id) DO UPDATE SET "
                  "checked_at=datetime('now'), ok=0, error=excluded.error, cause=excluded.cause", (system_id, text[:500], cause))
+    watch.evaluate_bmc(conn, state(conn, system_id))
     return False
 
 
@@ -133,6 +134,7 @@ def poll(system_id, force=False):
             if inventory is not None:
                 conn.execute("UPDATE bmc_state SET inventory=?, inventory_at=datetime('now') WHERE system_id=?",
                              (json.dumps(inventory), system_id))
+            watch.evaluate_bmc(conn, state(conn, system_id))
         return True
     finally:
         with _lock:
@@ -192,6 +194,7 @@ if config.IPMI_SECONDS > 0:
 def forget(conn, system_id):
     """Der Zugang ist weg: Der Stand gilt nicht mehr. Messwerte und Ereignisse bleiben als Verlauf."""
     conn.execute("DELETE FROM bmc_state WHERE system_id=?", (system_id,))
+    watch.close_kinds(conn, system_id, watch.BMC_KINDS)
 
 
 # --------------------------------------------------------------------------- #

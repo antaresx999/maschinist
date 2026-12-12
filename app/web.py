@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
-from . import RELEASE, config, db, i18n, modules
+from . import RELEASE, config, db, i18n, modules, watch
 from .security import csrf_token
 
 BASE_DIR = Path(__file__).parent
@@ -139,6 +139,10 @@ def render(request, name, ctx=None, status=200):
     ctx["lang"] = lang
     ctx["t"] = lambda key, **kw: i18n.translate(lang, key, **kw)
     ctx["nav_modules"] = modules.visible(user["rights"]) if user else []
+    if user:        # offene Störungen fürs Menü – soweit der Benutzer das Modul lesen darf
+        allowed = None if user["role"] == "admin" else {k for k, level in user["rights"].items() if level >= modules.READ}
+        with db.read() as conn:
+            ctx["open_incidents"] = watch.count_open(conn, allowed)
     ctx["csrf"] = csrf_token(request)
     ctx["flash"] = request.session.pop("flash", None)
     return templates.TemplateResponse(request, name, ctx, status_code=status)
