@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ t('bak.restore') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/admin/sicherung">{{ t('nav.backup') }}</a> ›</p>
+<div class="page-head"><h1>{{ t('bak.restore') }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+<form class="card narrow danger-zone" method="post" action="/admin/sicherung/wiederherstellen" data-confirm="{{ t('bak.restore_confirm') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>{{ t('bak.archive') }}<input name="archive" value="{{ archive }}" required class="mono" autocomplete="off" spellcheck="false"></label>
+  <ul class="plain">
+    {% for item in t('bak.restore_points') %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  <label>{{ t('bak.your_password') }}<input type="password" name="password" required autocomplete="current-password"></label>
+  <div class="actions">
+    <a class="btn" href="/admin/sicherung">{{ t('users.cancel') }}</a>
+    <button class="btn danger">{{ t('bak.restore_now') }}</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.dashboard') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('dash.greeting', name=user.display_name or user.username) }}</h1>
+    <p class="muted">{{ t('dash.intro') }}</p>
+  </div>
+</div>
+{% if backup_state and not backup_state.configured %}
+<p class="notice">{{ t('bak.dash_none') }} <a href="/admin/sicherung">{{ t('bak.dash_setup') }}</a></p>
+{% elif backup_state and backup_state.unencrypted %}
+<p class="notice warn">{{ t('bak.unencrypted') }} <a href="/admin/sicherung">{{ t('nav.backup') }}</a></p>
+{% elif backup_state and backup_state.stale %}
+<p class="notice warn">{{ t('bak.dash_stale') }} <a href="/admin/sicherung">{{ t('nav.backup') }}</a></p>
+{% endif %}
+{% if counts is not none and not counts.systems %}
+<p class="notice">{{ t('sys.dash_none') }} <a href="/admin/systeme/neu">{{ t('sys.new') }}</a></p>
+{% endif %}
+{% if tiles %}
+<div class="cards">
+  {% for tile in tiles %}
+  {% set module = tile.module %}
+  <a class="card tile" href="{{ module.path }}">
+    <div class="tile-head">
+      {% include "_icon.html" %}
+      <h2>{{ t('mod.' ~ module.key ~ '.name') }}</h2>
+      {% if tile.level == READ %}<span class="tag">{{ t('level.read') }}</span>{% endif %}
+    </div>
+    <p class="muted">{{ t('mod.' ~ module.key ~ '.desc') }}</p>
+    {% if tile.figures %}
+    <div class="kv">{% for label, value in tile.figures %}<span>{{ label }}</span><b>{{ value }}</b>{% endfor %}</div>
+    {% elif module.built %}
+    <p class="sub tile-foot">{{ t('dash.empty') }}</p>
+    {% else %}
+    <p class="sub tile-foot">{{ t('dash.nodata', stage=module.stage) }}</p>
+    {% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  <h2>{{ t('dash.none_title') }}</h2>
+  <p class="muted">{{ t('dash.none_text') }}</p>
+</div>
+{% endif %}
+{% endblock %}

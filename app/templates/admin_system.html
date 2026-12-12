@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ edit.name if edit else t('sys.new') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/admin/systeme">{{ t('nav.systems') }}</a> ›</p>
+<div class="page-head"><h1>{{ edit.name if edit else t('sys.new') }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/admin/systeme/{{ edit.id if edit else 'neu' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+  <div class="row">
+    <label>{{ t('sys.name') }}<input name="name" value="{{ values.name or '' }}" maxlength="60" required autocomplete="off"{{ ' autofocus' if not edit }}></label>
+    <label>{{ t('sys.address') }}<input name="address" value="{{ values.address or '' }}" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sys.address_ph') }}"></label>
+  </div>
+  <p class="hint">{{ t('sys.address_hint') }}</p>
+  <div class="row">
+    <label>{{ t('sys.group') }}
+      <select name="group_id">
+        <option value="">{{ t('sys.no_group') }}</option>
+        {% for g in groups %}<option value="{{ g.id }}"{{ ' selected' if values.group_id|string == g.id|string }}>{{ g.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ t('sys.tags') }}<input name="tags" value="{{ values.tags or '' }}" maxlength="400" autocomplete="off" placeholder="{{ t('sys.tags_ph') }}"></label>
+  </div>
+  <label>{{ t('sys.note') }}<textarea name="note" rows="3" maxlength="2000">{{ values.note or '' }}</textarea></label>
+  <div class="actions">
+    <a class="btn" href="/admin/systeme">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('account.save') if edit else t('users.create') }}</button>
+  </div>
+</form>
+
+{% if edit %}
+<div class="section-row"><h2>{{ t('sys.accesses') }}</h2></div>
+<p class="muted">{{ t('sys.accesses_text') }}</p>
+{% set a = accesses.get('bmc') %}
+<div class="card" id="zugang-bmc">
+  <h2>{{ t('sys.kind_bmc') }} {% if a %}<span class="tag state-new">{{ t('sys.access_set') }}</span>{% else %}<span class="tag grey">{{ t('sys.access_unset') }}</span>{% endif %}</h2>
+  <p class="muted">{{ t('sys.bmc_text') }}</p>
+  <form method="post" action="/admin/systeme/{{ edit.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_save"><input type="hidden" name="kind" value="bmc">
+    <div class="row">
+      <label>{{ t('sys.bmc_address') }}<input name="address" value="{{ a.address if a }}" maxlength="255" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('sys.port') }}<input type="number" name="port" min="1" max="65535" value="{{ a.port if a else kinds.bmc.port }}"></label>
+    </div>
+    <div class="row">
+      <label>{{ t('login.username') }}<input name="username" value="{{ a.username if a }}" maxlength="16" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('login.password') }}<input type="password" name="secret" maxlength="20" autocomplete="new-password"{{ '' if a and a.has_secret else ' required' }} placeholder="{{ t('sys.secret_set') if a and a.has_secret }}"></label>
+    </div>
+    <p class="hint">{{ t('sys.bmc_hint') }}</p>
+    <div class="actions"><button class="btn primary">{{ t('sys.access_save') }}</button></div>
+  </form>
+  {% if a %}
+  <form class="section-form" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.access_delete_confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_delete"><input type="hidden" name="kind" value="bmc">
+    <p class="hint">{{ t('sys.access_changed', when=a.changed_at|dt) }}</p>
+    <div class="actions"><button class="btn danger">{{ t('sys.access_delete') }}</button></div>
+  </form>
+  {% endif %}
+</div>
+<p class="hint">{{ t('sys.more_kinds') }}</p>
+
+<form class="card narrow danger-zone" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.delete_confirm', name=edit.name) }}">
+  <h2>{{ t('sys.delete') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
+  <p class="hint">{{ t('sys.delete_hint') }}</p>
+  <div class="actions"><button class="btn danger">{{ t('sys.delete') }}</button></div>
+</form>
+{% endif %}
+{% endblock %}

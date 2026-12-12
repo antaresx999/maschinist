@@ -1,0 +1,29 @@
+[Unit]
+Description=Maschinist – Überwachung und Fernwartung
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=maschinist
+Group=maschinist
+WorkingDirectory=/opt/maschinist
+EnvironmentFile=/etc/maschinist.env
+ExecStart=/opt/maschinist/venv/bin/uvicorn app.main:app --host ${MASCHINIST_HOST} --port ${MASCHINIST_PORT} --proxy-headers --forwarded-allow-ips ${MASCHINIST_PROXY_IPS}
+Restart=on-failure
+RestartSec=3
+
+# Härtung
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/maschinist
+
+[Install]
+WantedBy=multi-user.target

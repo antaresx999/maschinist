@@ -1,0 +1,116 @@
+# Maschinist
+
+Überwachung und Fernwartung für die eigenen Server: Hardware über den Verwaltungsanschluss (IPMI), Betriebssystem
+und Updates über SSH, dazu die Anwendungen, die darauf laufen. Bedient wird es im Webbrowser – auf Deutsch,
+Italienisch, Französisch oder Englisch.
+
+> **Stand: im Aufbau.** Gebaut sind das Gerüst (E0: Anmeldung, Benutzer mit Rechten je Modul, vier Sprachen, zweiter
+> Faktor, Übersicht, Installer) und die Grundlage (E1: Systeme mit Gruppen und Zugängen, verschlüsselte
+> Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Die Module zeigen vorerst, was
+> geplant ist – siehe [docs/konzept.md](docs/konzept.md).
+
+## Was es einmal kann
+
+| Modul | Inhalt |
+|---|---|
+| IPMI | Fernwartung über IPMI 2.0: Temperaturen, Lüfter, Netzteile, Stromaufnahme, Ereignisprotokoll; ein, aus, Reset; Textkonsole und grafische Konsole im Browser |
+| Systeme | Linux-Server über SSH: Auslastung, ausstehende Updates anzeigen und einspielen, Neustart; Watchdog mit Meldungen und automatischen Eingriffen; Windows, soweit möglich |
+| Anwendungen | Anwendungen überwachen, neu starten und einstellen; eine Anwendung samt ihren Einstellmöglichkeiten als Vorlage speichern und wiederverwenden |
+
+## Installieren
+
+Auf Debian 12 oder neuer (x64 oder ARM, auch Raspberry Pi OS), als root:
+
+```bash
+git clone https://github.com/antaresx999/maschinist.git && cd maschinist && ./deploy/install.sh
+```
+
+Das Skript richtet den Dienst `maschinist` ein (Programm in `/opt/maschinist`, Daten in `/var/lib/maschinist`,
+Einstellungen in `/etc/maschinist.env`) und nennt am Ende Adresse und erstes Administrator-Konto.
+
+Aktualisieren: `git pull && ./deploy/install.sh` – Daten und Einstellungen bleiben erhalten.
+
+Maschinist gehört ins interne Netz, nicht ins Internet. Steht ein Reverse Proxy mit HTTPS davor, in
+`/etc/maschinist.env` `MASCHINIST_COOKIE_SECURE=1` setzen.
+
+Maschinist sollte nicht allein auf einem Server laufen, den er überwacht: Fällt dieser aus, meldet niemand etwas.
+Ein Raspberry Pi oder ein kleiner eigener Rechner genügt.
+
+## Benutzer und Rechte
+
+Administratoren legen unter «Benutzer» Konten an und vergeben je Modul eines von drei Rechten: kein Zugriff, lesen
+oder schreiben. Administratoren selbst dürfen überall schreiben. Wer ein Modul nicht sehen darf, findet es weder im
+Menü noch auf der Übersicht.
+
+## Systeme und Zugänge
+
+Unter «Systeme und Zugänge» erfassen Administratoren die Server und Geräte, ordnen sie in Gruppen und tragen die
+Zugänge ein – vorerst den zum Verwaltungsanschluss (BMC, IPMI); weitere Arten kommen mit ihren Modulen.
+
+Zugangsdaten liegen verschlüsselt in der Datenbank (AES-256-GCM). Der Schlüssel dazu steht in einer eigenen Datei,
+`vault.key` im Datenordner, die nur der Dienst lesen kann. Das schützt eine kopierte Datenbank – nicht vor
+jemandem, der auf dem Rechner von Maschinist Root ist. Ein gespeichertes Passwort zeigt Maschinist nie wieder an.
+
+## Protokoll und Aufträge
+
+Jeder Eingriff steht im Protokoll: wer, wann, an welchem System, mit welchem Ergebnis – auch Anmeldungen, misslungene
+Anmeldungen und Änderungen an Benutzern. Die Einträge lassen sich weder ändern noch löschen; die Datenbank selbst
+weist das ab.
+
+Arbeit, die länger dauert als ein Klick, läuft als Auftrag im Hintergrund; «Aufträge» zeigt Stand und Ausgabe.
+Maschinist läuft als ein einziger Prozess – der Dienst darf nicht mit mehreren Arbeitern (`--workers`) gestartet
+werden, sonst liefe die Hintergrundarbeit mehrfach.
+
+## Sicherung
+
+Unter «Sicherung» richten Administratoren die tägliche Sicherung auf einen Borg-Server ein: Adresse des
+Repositorys, eigener SSH-Schlüssel, Bestätigung des Servers, Zeitplan. Gesichert werden die Datenbank, der Schlüssel
+des Tresors und die Einstellungsdatei. Das Archiv enthält damit die Zugangsdaten zu allen Systemen – Maschinist legt
+das Repository verschlüsselt an und warnt bei einem unverschlüsselten. Zurückholen lässt sich jedes Archiv von
+derselben Seite; der Stand davor bleibt als Kopie im Datenordner liegen.
+
+Bewahre die Angaben für den Notfall (Adresse, Passphrase, Schlüssel des Repositorys) ausserhalb des Rechners auf.
+
+## Zweiter Faktor
+
+Unter «Mein Konto» schaltet jeder Benutzer einen zweiten Faktor ein: Die Anmeldung verlangt dann nach dem Passwort
+einen Code aus einer Authenticator-App (TOTP). Beim Einrichten zeigt Maschinist einmal zehn
+Wiederherstellungscodes – bewahre sie getrennt vom Telefon auf. Fehlt beides, setzt ein Administrator den zweiten
+Faktor in der Benutzerverwaltung zurück.
+
+Wer sich hier anmelden kann, kommt später auf alle Server. Für Administratoren ist der zweite Faktor darum
+dringend empfohlen.
+
+### Wenn sich niemand mehr anmelden kann
+
+Auf dem Server, als root:
+
+```bash
+cd /opt/maschinist && runuser -u maschinist -- venv/bin/python -m app.rescue totp-off admin
+```
+
+Das schaltet den zweiten Faktor des Kontos `admin` aus. Mit `password admin` statt `totp-off admin` setzt derselbe
+Befehl ein neues, zufälliges Passwort und zeigt es an. Liegt der Datenordner nicht in `/var/lib/maschinist`, gehört
+`MASCHINIST_DATA=/pfad/zum/ordner` vor `venv/bin/python`.
+
+## Entwickeln
+
+```bash
+python3 -m venv venv && venv/bin/pip install -r requirements.txt -r requirements-test.txt
+```
+
+```bash
+MASCHINIST_DATA=./data MASCHINIST_ADMIN_PASSWORD=ein-test-passwort venv/bin/uvicorn app.main:app --port 8126
+```
+
+```bash
+venv/bin/python -m pytest -q
+```
+
+- Texte der Oberfläche stehen in `app/locale/<sprache>.json`. Ein Test prüft, dass keine Sprache einen Text auslässt.
+- Änderungen an der Datenbank kommen als neuer Schritt ans Ende von `MIGRATIONS` in `app/db.py`.
+- Zugangsdaten und Angaben zu eigenen Servern gehören nie ins Repository (Ordner `privat/` ist ausgenommen).
+
+## Lizenz
+
+GPL-3.0, siehe [LICENSE](LICENSE).

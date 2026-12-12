@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ t('login.title') }} · {{ site_name }}{% endblock %}
+{% block main_class %}login-wrap{% endblock %}
+{% block content %}
+<form class="card login-card" method="post" action="/login">
+  <div class="login-brand">
+    <img src="/static/icon.svg" width="56" height="56" alt="">
+    <h1>{{ site_name }}</h1>
+    <p class="muted">{{ t('app.tagline') }}</p>
+  </div>
+  {% if error %}<div class="alert" role="alert">{{ t(error) }}</div>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>{{ t('login.username') }}<input name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" autofocus required></label>
+  <label>{{ t('login.password') }}<input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="btn primary wide">{{ t('login.submit') }}</button>
+</form>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ t('job.title', n=job.id) }} · {{ site_name }}{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/admin/auftraege">{{ t('nav.jobs') }}</a> ›</p>
+<div class="page-head">
+  <h1>{{ t('job.title', n=job.id) }}</h1>
+  <span class="tag {{ 'state-new' if job.state == 'done' else 'state-error' if job.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ job.state) }}</span>
+</div>
+<div class="card">
+  <div class="kv">
+    <span>{{ t('job.kind') }}</span><b>{{ t('job.kind_' ~ job.kind) }}{% if job.title %} · {{ job.title }}{% endif %}</b>
+    {% if job.system_name %}<span>{{ t('audit.system') }}</span><b>{{ job.system_name }}</b>{% endif %}
+    <span>{{ t('job.by') }}</span><b>{{ job.username or t('audit.self') }}</b>
+    <span>{{ t('job.created') }}</span><b>{{ job.created_at|dt }}</b>
+    <span>{{ t('job.started') }}</span><b>{{ job.started_at|dt or '–' }}</b>
+    <span>{{ t('job.finished') }}</span><b>{{ job.finished_at|dt or '–' }}</b>
+    {% if job.result %}<span>{{ t('job.result') }}</span><b>{{ job.result }}</b>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h2>{{ t('job.log') }}</h2>
+  {% if job.log %}<pre class="log mono">{{ job.log }}</pre>{% else %}<p class="muted">{{ t('job.log_none') }}</p>{% endif %}
+</div>
+{% endblock %}

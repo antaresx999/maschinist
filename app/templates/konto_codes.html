@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ t('account.codes_title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/konto">{{ t('nav.account') }}</a> ›</p>
+<div class="page-head"><h1>{{ t('account.codes_title') }}</h1></div>
+{% if fresh %}<p class="notice">{{ t('account.totp_on_done') }}</p>{% endif %}
+<div class="card narrow">
+  <p>{{ t('account.codes_intro') }}</p>
+  <ul class="codes mono">
+    {% for code in codes %}<li>{{ code }}</li>{% endfor %}
+  </ul>
+  <p class="hint warn">{{ t('account.codes_once') }}</p>
+  <div class="actions"><a class="btn primary" href="/konto">{{ t('account.codes_done') }}</a></div>
+</div>
+{% endblock %}

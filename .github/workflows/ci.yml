@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]   # Debian 12 und Debian 13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Borg installieren (damit der Test mit dem echten Borg läuft)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup
+      - run: pip install -r requirements.txt -r requirements-test.txt
+      - run: python -m pytest -q
+      - name: Skripte auf Schreibfehler prüfen
+        run: for f in deploy/*.sh; do bash -n "$f"; done
+
+  install:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]   # x64 und ARM
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installieren (wie auf einem Server)
+        run: sudo ./deploy/install.sh
+      - name: Dienst prüfen
+        run: |
+          systemctl is-active maschinist
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/login | grep -q "Anmelden"
+          sudo test -f /var/lib/maschinist/initial-admin-password.txt
+          borg --version
+      - name: Update-Lauf (zweite Installation)
+        run: |
+          sudo ./deploy/install.sh
+          curl -fsS http://127.0.0.1:8080/healthz
+      - name: Protokoll
+        if: always()
+        run: sudo journalctl -u maschinist -n 50 --no-pager

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ t('account.totp_title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/konto">{{ t('nav.account') }}</a> ›</p>
+<div class="page-head"><h1>{{ t('account.totp_setup') }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ t(error) }}</div>{% endif %}
+<form class="card narrow" method="post" action="/konto/zweiter-faktor">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <ol class="plain steps">
+    <li>{{ t('account.totp_step1') }}</li>
+    <li>{{ t('account.totp_step2') }}
+      <p class="qr"><img src="{{ qr }}" width="220" height="220" alt="{{ t('account.totp_qr_alt') }}"></p>
+      <p class="hint">{{ t('account.totp_manual') }} <span class="mono">{{ secret }}</span></p>
+    </li>
+    <li>{{ t('account.totp_step3') }}
+      <label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" autofocus required aria-label="{{ t('login.code') }}"></label>
+    </li>
+  </ol>
+  <div class="actions">
+    <a class="btn" href="/konto">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('account.totp_confirm') }}</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ edit.username if edit else t('users.new') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/admin/benutzer">{{ t('nav.users') }}</a> ›</p>
+<div class="page-head"><h1>{{ edit.username if edit else t('users.new') }}</h1></div>
+<form class="card" method="post" action="/admin/benutzer/{{ edit.id if edit else 'neu' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+  <div class="row">
+    {% if edit %}
+    <label>{{ t('users.username') }}<input value="{{ edit.username }}" disabled></label>
+    {% else %}
+    <label>{{ t('users.username') }}<input name="username" required pattern="[A-Za-z0-9._@_\-]{2,40}" autocomplete="off" autocapitalize="none"></label>
+    {% endif %}
+    <label>{{ t('users.display_name') }}<input name="display_name" value="{{ edit.display_name if edit }}" maxlength="80" autocomplete="off"></label>
+  </div>
+  <div class="row">
+    <label>{{ t('users.role') }}
+      <select name="role" data-role>
+        <option value="user">{{ t('users.role_user') }}</option>
+        <option value="admin"{{ ' selected' if edit and edit.role == 'admin' }}>{{ t('users.role_admin') }}</option>
+      </select>
+    </label>
+    <label>{{ t('account.language') }}
+      <select name="lang">
+        <option value="">{{ t('account.language_auto') }}</option>
+        {% for code in LANGS %}<option value="{{ code }}"{{ ' selected' if edit and edit.lang == code }}>{{ LANG_NAMES[code] }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  {% if edit %}
+  <label class="check"><input type="checkbox" name="active" value="1"{{ ' checked' if edit.active }}> {{ t('users.active') }}</label>
+  {% else %}
+  <label>{{ t('login.password') }}<input type="password" name="password" minlength="{{ password_min }}" required autocomplete="new-password"></label>
+  <p class="hint">{{ t('account.password_hint', n=password_min) }}</p>
+  {% endif %}
+
+  <h2 class="section-title">{{ t('users.rights_title') }}</h2>
+  <p class="hint" data-admin-note{{ ' hidden' if not (edit and edit.role == 'admin') }}>{{ t('users.admin_hint') }}</p>
+  <div class="table-card rights" data-rights><table class="table">
+    <thead><tr><th>{{ t('users.module') }}</th><th class="center">{{ t('level.none') }}</th><th class="center">{{ t('level.read') }}</th><th class="center">{{ t('level.write') }}</th></tr></thead>
+    <tbody>
+    {% for m in modules %}
+    {% set level = rights.get(m.key, 0) %}
+    <tr>
+      <th scope="row">{{ t('mod.' ~ m.key ~ '.name') }}</th>
+      {% for value, label in [(0, 'level.none'), (1, 'level.read'), (2, 'level.write')] %}
+      <td class="center"><input type="radio" name="right_{{ m.key }}" value="{{ value }}" aria-label="{{ t('mod.' ~ m.key ~ '.name') }}: {{ t(label) }}"{{ ' checked' if level == value }}></td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="actions">
+    <a class="btn" href="/admin/benutzer">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('account.save') if edit else t('users.create') }}</button>
+  </div>
+</form>
+
+{% if edit %}
+<form class="card narrow" method="post" action="/admin/benutzer/{{ edit.id }}">
+  <h2>{{ t('users.set_password') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
+  <label>{{ t('account.new_password') }}<input type="password" name="password" minlength="{{ password_min }}" autocomplete="new-password" required></label>
+  <p class="hint">{{ t('users.password_hint') }}</p>
+  <div class="actions"><button class="btn">{{ t('users.set_password') }}</button></div>
+</form>
+{% if edit.totp_on %}
+<form class="card narrow" method="post" action="/admin/benutzer/{{ edit.id }}" data-confirm="{{ t('users.totp_reset_confirm', name=edit.username) }}">
+  <h2>{{ t('account.totp_title') }} <span class="tag state-new">{{ t('account.totp_state_on') }}</span></h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_reset">
+  <p class="hint">{{ t('users.totp_reset_hint') }}</p>
+  <div class="actions"><button class="btn">{{ t('users.totp_reset') }}</button></div>
+</form>
+{% endif %}
+{% if edit.id != user.id %}
+<form class="card narrow danger-zone" method="post" action="/admin/benutzer/{{ edit.id }}" data-confirm="{{ t('users.delete_confirm', name=edit.username) }}">
+  <h2>{{ t('users.delete') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
+  <p class="hint">{{ t('users.delete_hint') }}</p>
+  <div class="actions"><button class="btn danger">{{ t('users.delete') }}</button></div>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

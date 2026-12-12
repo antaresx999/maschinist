@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.systems') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.systems') }}</h1>
+    <p class="muted">{{ t('sys.intro') }}</p>
+  </div>
+  <a class="btn primary" href="/admin/systeme/neu">{{ t('sys.new') }}</a>
+</div>
+{% if not counts.systems %}
+<div class="card empty">
+  <h2>{{ t('sys.none_title') }}</h2>
+  <p class="muted">{{ t('sys.none_text') }}</p>
+</div>
+{% endif %}
+{% for block in blocks %}
+{% if block.systems or block.group %}
+<div class="section-row"><h2>{{ block.group.name if block.group else t('sys.no_group') }}</h2></div>
+{% if block.systems %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('sys.name') }}</th><th>{{ t('sys.address') }}</th><th class="hide-sm">{{ t('sys.tags') }}</th><th>{{ t('sys.accesses') }}</th><th></th></tr></thead>
+  <tbody>
+  {% for s in block.systems %}
+  <tr>
+    <td><b>{{ s.name }}</b>{% if s.note %}<div class="sub">{{ s.note|truncate(90) }}</div>{% endif %}</td>
+    <td class="mono">{{ s.address or '–' }}</td>
+    <td class="hide-sm">{% for tag in s.tags.split(', ') if tag %}<span class="tag grey">{{ tag }}</span> {% endfor %}</td>
+    <td>{% for k in s.kinds %}<span class="tag state-new">{{ t('sys.kind_' ~ k) }}</span> {% else %}<span class="sub">{{ t('sys.no_access') }}</span>{% endfor %}</td>
+    <td class="row-actions"><a class="btn sm" href="/admin/systeme/{{ s.id }}">{{ t('users.edit') }}</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="muted">{{ t('sys.group_empty') }}</p>
+{% endif %}
+{% endif %}
+{% endfor %}
+
+<div class="card" id="gruppen">
+  <h2>{{ t('sys.groups') }}</h2>
+  <p class="muted">{{ t('sys.groups_text') }}</p>
+  {% for g in groups %}
+  <div class="group-row">
+    <form class="inline-edit" method="post" action="/admin/systeme">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="group_rename"><input type="hidden" name="group_id" value="{{ g.id }}">
+      <input name="name" value="{{ g.name }}" maxlength="60" required aria-label="{{ t('sys.group_name') }}">
+      <button class="btn sm">{{ t('account.save') }}</button>
+    </form>
+    <span class="sub">{{ t('sys.group_count', n=g.n_systems) }}</span>
+    <form method="post" action="/admin/systeme" data-confirm="{{ t('sys.group_delete_confirm', name=g.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="group_delete"><input type="hidden" name="group_id" value="{{ g.id }}">
+      <button class="btn sm danger">{{ t('sys.delete_word') }}</button>
+    </form>
+  </div>
+  {% endfor %}
+  <form class="inline-edit" method="post" action="/admin/systeme">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="group_add">
+    <input name="name" maxlength="60" required placeholder="{{ t('sys.group_new') }}" aria-label="{{ t('sys.group_new') }}">
+    <button class="btn">{{ t('sys.group_add') }}</button>
+  </form>
+</div>
+{% endblock %}

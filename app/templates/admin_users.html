@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.users') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t('nav.users') }}</h1>
+  <a class="btn primary" href="/admin/benutzer/neu">{{ t('users.new') }}</a>
+</div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('users.username') }}</th><th>{{ t('users.role') }}</th><th class="hide-sm">{{ t('users.modules') }}</th><th class="hide-sm">{{ t('users.last_login') }}</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr class="{{ 'muted-row' if not u.active }}">
+    <td><b>{{ u.username }}</b>{% if u.display_name %}<div class="sub">{{ u.display_name }}</div>{% endif %}{% if not u.active %}<div class="sub warn">{{ t('users.locked') }}</div>{% endif %}{% if u.totp_on %}<div class="sub">{{ t('account.totp_title') }}</div>{% endif %}</td>
+    <td>{{ t('users.role_admin' if u.role == 'admin' else 'users.role_user') }}</td>
+    <td class="hide-sm">{% if u.role == 'admin' %}{{ t('users.all_modules') }}{% else %}{{ u.n_rights }} / {{ n_modules }}{% endif %}</td>
+    <td class="hide-sm sub">{{ u.last_login|dt or t('users.never') }}</td>
+    <td class="row-actions"><a class="btn sm" href="/admin/benutzer/{{ u.id }}">{{ t('users.edit') }}</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

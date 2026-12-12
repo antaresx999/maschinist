@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.backup') }} · {{ site_name }}{% endblock %}
+{% block head %}{% if state.running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% macro act(action, label, cls='') %}
+<form method="post" action="/admin/sicherung"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><button class="btn {{ cls }}">{{ label }}</button></form>
+{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.backup') }}</h1>
+    <p class="muted">{{ t('bak.intro') }}</p>
+  </div>
+  {% if state.configured and not state.running %}{{ act('run', t('bak.run_now'), 'primary') }}{% endif %}
+</div>
+{% if error %}<div class="alert" role="alert">{{ t('bak.err_borg', reason=error) }}</div>{% endif %}
+
+<div class="card">
+  <h2>{{ t('bak.state') }}</h2>
+  {% if state.running %}
+  <p class="notice">{{ t('bak.running_restore' if state.running == 'restore' else 'bak.running') }}</p>
+  {% elif not state.configured %}
+  <p class="notice">{{ t('bak.dash_none') }}</p>
+  {% elif state.stale %}
+  <p class="notice warn">{{ t('bak.dash_stale') }}</p>
+  {% endif %}
+  {% if state.unencrypted %}<p class="notice warn">{{ t('bak.unencrypted') }}</p>{% endif %}
+  <div class="kv">
+    <span>{{ t('bak.last_ok') }}</span><b>{% if state.last_ok %}{{ state.last_ok.finished_at|dt }} · {{ state.last_ok.size|filesize }}{% else %}{{ t('users.never') }}{% endif %}</b>
+    <span>{{ t('bak.schedule') }}</span><b>{% if st.enabled %}{{ t('bak.daily_at', hour=st.hour) }}{% else %}{{ t('bak.off') }}{% endif %}</b>
+    <span>Borg</span><b>{{ borg or t('bak.no_borg') }}</b>
+  </div>
+</div>
+
+<form class="card" method="post" action="/admin/sicherung">
+  <h2>1 · {{ t('bak.step_repo') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+  <label>{{ t('bak.repo') }}<input name="repo" value="{{ st.repo }}" placeholder="ssh://borg@rechner:22/./maschinist" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <p class="hint">{{ t('bak.repo_hint') }}</p>
+  <label>{{ t('bak.passphrase') }}<input type="password" name="passphrase" autocomplete="new-password" placeholder="{{ t('bak.passphrase_set') if has_passphrase else t('bak.passphrase_empty') }}"></label>
+  <p class="hint">{{ t('bak.passphrase_hint') }}</p>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{ ' checked' if st.enabled }}> {{ t('bak.enabled') }}</label>
+  <div class="row4">
+    <label>{{ t('bak.hour') }}<input type="number" name="hour" min="0" max="23" value="{{ st.hour }}"></label>
+    <label>{{ t('bak.keep_daily') }}<input type="number" name="keep_daily" min="1" max="365" value="{{ st.keep_daily }}"></label>
+    <label>{{ t('bak.keep_weekly') }}<input type="number" name="keep_weekly" min="0" max="520" value="{{ st.keep_weekly }}"></label>
+    <label>{{ t('bak.keep_monthly') }}<input type="number" name="keep_monthly" min="0" max="600" value="{{ st.keep_monthly }}"></label>
+  </div>
+  <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
+</form>
+
+<div class="card">
+  <h2>2 · {{ t('bak.step_key') }}</h2>
+  <p class="muted">{{ t('bak.key_text') }}</p>
+  {% if public_key %}
+  <textarea readonly rows="3" class="mono" aria-label="{{ t('bak.step_key') }}">command="borg serve --restrict-to-repository /PFAD/ZUM/REPOSITORY",restrict {{ public_key }}</textarea>
+  <p class="hint">{{ t('bak.key_hint') }}</p>
+  {% else %}<p class="notice warn">{{ t('bak.no_keygen') }}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>3 · {{ t('bak.step_host') }}</h2>
+  {% if not st.repo %}
+  <p class="muted">{{ t('bak.need_repo') }}</p>
+  {% elif not remote %}
+  <p class="muted">{{ t('bak.local_repo') }}</p>
+  {% else %}
+  <p class="muted">{{ t('bak.host_text', host=remote[0]) }}</p>
+  {% if scan %}
+  <form method="post" action="/admin/sicherung">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="trust">
+    <ul class="plain mono">{% for k in scan %}<li><input type="hidden" name="line" value="{{ k.line }}">{{ k.type }} · {{ k.fingerprint }}</li>{% endfor %}</ul>
+    <p class="hint">{{ t('bak.host_compare') }}</p>
+    <div class="actions"><button class="btn primary">{{ t('bak.host_trust') }}</button></div>
+  </form>
+  {% else %}
+  {% if trusted %}<ul class="plain mono">{% for k in trusted %}<li>{{ k.type }} · {{ k.fingerprint }}</li>{% endfor %}</ul>{% endif %}
+  <div class="actions left">{{ act('scan', t('bak.host_scan_again') if trusted else t('bak.host_scan')) }}</div>
+  {% endif %}
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>4 · {{ t('bak.step_check') }}</h2>
+  <p class="muted">{{ t('bak.check_text') }}</p>
+  <div class="actions left">{{ act('check', t('bak.check')) }}{{ act('init', t('bak.init')) }}</div>
+</div>
+
+<div class="card">
+  <h2>{{ t('bak.archives') }}</h2>
+  {% if archives is none %}
+  <p class="muted">{{ t('bak.archives_text') }}</p>
+  <div class="actions left"><a class="btn" href="/admin/sicherung?archive=1">{{ t('bak.archives_show') }}</a></div>
+  {% elif not archives %}
+  <p class="muted">{{ t('bak.archives_none') }}</p>
+  {% else %}
+  <div class="table-card"><table class="table">
+    <thead><tr><th>{{ t('bak.archive') }}</th><th>{{ t('bak.created') }}</th><th></th></tr></thead>
+    <tbody>{% for a in archives %}
+    <tr><td class="mono">{{ a.name }}</td><td>{{ a.time|dt }}</td><td class="row-actions"><a class="btn sm" href="/admin/sicherung/wiederherstellen?archiv={{ a.name|urlencode }}">{{ t('bak.restore') }}</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>{{ t('bak.emergency') }}</h2>
+  <p class="muted">{{ t('bak.emergency_text') }}</p>
+  {% if secret %}
+  <label>{{ t('bak.repo') }}<input readonly value="{{ st.repo }}" class="mono"></label>
+  <label>{{ t('bak.passphrase') }}<input readonly value="{{ secret.passphrase }}" class="mono"></label>
+  {% if secret.key %}<label>{{ t('bak.key_export') }}<textarea readonly rows="8" class="mono">{{ secret.key }}</textarea></label>{% endif %}
+  <p class="hint">{{ t('bak.emergency_keep') }}</p>
+  {% elif has_passphrase %}
+  <form class="inline-edit" method="post" action="/admin/sicherung">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="secret">
+    <input type="password" name="password" required autocomplete="current-password" placeholder="{{ t('bak.your_password') }}" aria-label="{{ t('bak.your_password') }}">
+    <button class="btn">{{ t('bak.show_secret') }}</button>
+  </form>
+  {% else %}<p class="hint">{{ t('bak.no_passphrase') }}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>{{ t('bak.history') }}</h2>
+  {% if runs %}
+  <div class="table-card"><table class="table">
+    <thead><tr><th>{{ t('bak.began') }}</th><th>{{ t('bak.kind') }}</th><th>{{ t('bak.result') }}</th><th class="num hide-sm">{{ t('bak.size') }}</th></tr></thead>
+    <tbody>{% for r in runs %}
+    <tr>
+      <td class="nowrap">{{ r.started_at|dt }}</td>
+      <td>{{ t('bak.kind_' ~ r.kind) }}{% if r.username %}<div class="sub">{{ r.username }}</div>{% endif %}</td>
+      <td>{% if r.ok is none %}<span class="tag">{{ t('bak.result_running') }}</span>{% elif r.ok %}<span class="tag state-new">{{ t('bak.result_ok') }}</span>{% else %}<span class="tag state-error">{{ t('bak.result_failed') }}</span>{% endif %}
+        {% if r.archive %}<div class="sub mono">{{ r.archive }}</div>{% endif %}{% if r.message %}<div class="sub">{{ r.message }}</div>{% endif %}</td>
+      <td class="num hide-sm">{{ r.size|filesize if r.size is not none else '' }}</td>
+    </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">{{ t('bak.history_none') }}</p>{% endif %}
+</div>
+{% endblock %}

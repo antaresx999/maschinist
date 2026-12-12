@@ -1,0 +1,320 @@
+# Maschinist – Konzept
+
+Stand: 12. Dezember 2026. Dieses Dokument hält fest, was das Programm können soll, was entschieden ist und in
+welchen Etappen es entsteht.
+
+## 1. Was Maschinist ist
+
+Ein Werkzeug für den eigenen Serverraum: Es überwacht Server und die Anwendungen darauf, meldet Störungen und
+greift ein – einschalten, neu starten, Updates einspielen, Einstellungen ändern. Bedient wird es im Webbrowser,
+von jedem Gerät aus.
+
+Maschinist kennt drei Wege zu einem Server:
+
+- **am Betriebssystem vorbei** über den Verwaltungsanschluss der Hauptplatine (BMC, Protokoll IPMI 2.0) – der
+  funktioniert auch, wenn der Server aus ist oder hängt;
+- **ins Betriebssystem** über SSH – für Auslastung, Updates und Dienste;
+- **von aussen** – antwortet der Server, antwortet die Anwendung?
+
+## 2. Anforderungen
+
+### Rahmen
+
+| Nr. | Anforderung |
+|---|---|
+| R1 | Öffentlich auf GitHub, Open Source, GPL-3.0 |
+| R2 | Zugriff über den Webbrowser, geräteunabhängig |
+| R3 | Benutzerverwaltung: Recht je Modul (kein Zugriff, lesen, schreiben), dazu Administratoren |
+| R4 | Läuft als Dienst unter Debian, ohne Docker (Docker später möglich) |
+| R5 | Intel x64 und ARM, auch Raspberry Pi |
+| R6 | Sprachen Deutsch, Italienisch, Französisch, Englisch |
+| R7 | ~~Datendateien und PDF einlesen, SMB-Freigabe~~ – entfällt (Entscheid 4) |
+| R8 | Sicherung und Wiederherstellung von Daten und Einstellungen (samt Benutzern) auf einen Borg-Server |
+
+### Module
+
+| Modul | Inhalt |
+|---|---|
+| Dashboard | Startseite. Zustand aller Systeme und Anwendungen auf einen Blick, offene Störungen, Absprung ins Modul |
+| 1 IPMI | Fernwartung über IPMI 2.0 (drei Supermicro-Server; die Synology auf anderem Weg, siehe Entscheid 3). Kennzahlen je Server, Konsole (Text und Bild), Schalten (ein, aus, Reset …), wichtige Einstellungen des BMC |
+| 2 Systeme | Beliebige Linux-Server mit Updates versorgen; dasselbe für Windows, soweit möglich. Watchdog für Server |
+| 3 Anwendungen | Anwendungen auf einem Server überwachen, neu starten, Parameter und Konfiguration ändern. Eine Anwendung samt ihren Einstellmöglichkeiten lässt sich als Vorlage speichern und wiederverwenden |
+
+Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
+
+## 3. Entscheide
+
+| Nr. | Entscheid | Datum |
+|---|---|---|
+| 1 | Name **Maschinist**; Ordner, Repository und Dienst heissen `maschinist` | 2026-12-12 |
+| 2 | Zugriff auf die Server **zuerst ohne Agent über SSH**. Der Aufbau bleibt so, dass später ein Agent dazukommen kann (siehe «Zugänge») | 2026-12-12 |
+| 3 | Die **Synology DS1823xs+** hat keinen IPMI-Anschluss. Sie wird über SSH, SNMP und die Schnittstelle von DSM eingebunden, eingeschaltet über Wake-on-LAN – mit allem, was das Modell hergibt | 2026-12-12 |
+| 4 | **Kein Einlesen von Dateien, keine SMB-Freigabe** (R7 stammt aus der Vorlage des Haushaltsbuchs). Vorlagen für Anwendungen lassen sich im Browser als Datei aus- und einlesen | 2026-12-12 |
+| 5 | Maschinist bekommt neben der Textkonsole eine **grafische Konsole im Browser** (Bild, Tastatur, Maus), als eigene Etappe nach der Textkonsole. Grund: Die Konsole in der Oberfläche von Supermicro ist umständlich und läuft nicht in Firefox | 2026-12-12 |
+| 6 | **Eigenständig**, Technik wie Fünfliber: Python, FastAPI, SQLite, Seiten vom Server, systemd. Das Gerüst (Anmeldung, Benutzer, Rechte, Sprachen, zweiter Faktor, Installer, CI) ist von dort übernommen – gleiche Lizenz, gleicher Autor, erprobt auf x64 und ARM | 2026-12-12 |
+
+Vorschläge, noch nicht bestätigt:
+
+| Nr. | Vorschlag | Grund |
+|---|---|---|
+| V2 | Der **zweite Faktor ist für Administratoren Pflicht**, und jeder Eingriff steht im Protokoll. Im Gerüst (E0) ist er vorhanden, aber freiwillig | Wer hier hineinkommt, kommt auf alle Server |
+| V3 | Die **freie Befehlszeile** (SSH-Terminal mit dem Schlüssel von Maschinist) gibt es nur für Administratoren. Alle anderen lösen nur festgelegte Aktionen aus | Das Recht «schreiben» soll nicht «Root auf allen Servern» heissen |
+| V4 | **Automatische Eingriffe** (Dienst neu starten, Server per IPMI zurücksetzen) sind ab Werk aus und werden je Regel eingeschaltet | Ein Watchdog, der falsch misst, soll nichts abschalten |
+
+## 4. Aufbau
+
+- **Ein Programm, eine Datenbank.** SQLite-Datei im Datenordner (`/var/lib/maschinist`). Das macht Sicherung und
+  Umzug einfach und läuft auf einem Raspberry Pi.
+- **Ein Prozess.** Der Dienst liefert die Seiten aus und erledigt daneben die Hintergrundarbeit: Messwerte holen,
+  Regeln prüfen, Aufträge ausführen. Ein Zeitgeber stösst das an; lange Aufträge (ein Update-Lauf) stehen als
+  Zeilen in der Datenbank, damit ihr Stand einen Neustart von Maschinist übersteht.
+- **Nur Bibliotheken ohne eigenen Maschinencode**, wo es geht – damit die Installation auf x64 und ARM gleich läuft.
+- **Seiten vom Server**, wenig eigenes JavaScript, keine Skripte von fremden Servern. Für die Konsolen braucht es
+  ein Terminal (xterm.js) und einen Bildbetrachter (noVNC) im Browser; beide werden mitgeliefert, nicht
+  nachgeladen.
+- **Module** stehen in `app/modules.py`. Jede Seite prüft das Recht des Benutzers am Modul; Eingriffe verlangen
+  das Recht «schreiben».
+- **Sprachen** liegen als Dateien in `app/locale/`. Ein Test prüft, dass keine Sprache einen Text auslässt.
+- **Änderungen an der Datenbank** kommen als neuer Schritt ans Ende der Liste in `app/db.py`; bestehende Schritte
+  ändern sich nie.
+- **Seitenbreite** wie in den anderen Projekten: `--page-width: min(2560px, 96vw)`.
+
+### Systeme und Zugänge
+
+Im Mittelpunkt steht das **System**: ein Server oder Gerät mit Name, Adresse, Gruppe und Stichwörtern. Ein System
+hat einen oder mehrere **Zugänge**; was Maschinist darüber zeigen und tun kann, hängt von den Zugängen ab.
+
+| Zugang | Liefert | Erlaubt |
+|---|---|---|
+| BMC (IPMI 2.0) | Temperaturen, Lüfter, Spannungen, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern | Ein, aus, Reset, Startgerät, Textkonsole, Einstellungen des BMC |
+| BMC (grafische Konsole) | Bild des Servers, auch vor dem Start des Betriebssystems | Tastatur und Maus |
+| SSH (Linux) | Auslastung von Prozessor und Arbeitsspeicher, Platten, Dienste, ausstehende Updates | Updates, Neustart, Dienste, Konfiguration |
+| SSH (Windows) | Auslastung, Platten, Dienste, ausstehende Updates | Updates, Neustart, Dienste |
+| SNMP | Zustand von Geräten ohne SSH oder zusätzlich dazu (Synology, später Switches, USV) | – |
+| Wake-on-LAN | – | Einschalten ohne BMC |
+| Von aussen | Erreichbarkeit (Ping, Port, HTTP), Antwortzeit, Ablauf des Zertifikats | – |
+
+Die Module rufen SSH nicht selbst auf, sondern sprechen mit dem Zugang über zwei Dinge: «Werte holen» und
+«Aktion ausführen». Eine Aktion hat einen Namen und Parameter (`dienst_neu_starten`, `updates_einspielen`), kein
+frei zusammengesetzter Befehl. So kann später ein Agent dieselben Aktionen ausführen, ohne dass sich die Module
+ändern (Entscheid 2).
+
+### Sicherheit
+
+Maschinist hält die Schlüssel zu allen Servern. Darum gilt von der ersten Etappe an:
+
+- **Zugangsdaten verschlüsselt.** Passwörter der BMC und der private SSH-Schlüssel liegen verschlüsselt in der
+  Datenbank; der Schlüssel dazu steht in einer eigenen Datei, die nur der Dienst lesen kann. Das schützt eine
+  kopierte Datenbank, nicht vor jemandem, der auf dem Server von Maschinist Root ist.
+- **Protokoll.** Jeder Eingriff wird festgehalten: wer, wann, welches System, welche Aktion, mit welchem Ergebnis.
+  Das Protokoll lässt sich in der Oberfläche nicht ändern.
+- **Bestätigung.** Was einen Server anhält oder verändert (aus, Reset, Update, Neustart, geänderte Konfiguration),
+  verlangt eine eigene Bestätigung mit dem Namen des Systems.
+- **Rechte.** «Lesen» zeigt Werte und Protokolle. «Schreiben» löst festgelegte Aktionen aus. Die freie
+  Befehlszeile und alles rund um Zugangsdaten bleiben den Administratoren (V3).
+- **Fremde Schlüssel prüfen.** Beim Einrichten eines SSH-Zugangs zeigt Maschinist den Fingerabdruck des Servers;
+  erst nach der Bestätigung wird er gemerkt. Ändert er sich später, verweigert Maschinist die Verbindung.
+- **Eigener Benutzer je Zugang.** Am BMC ein eigener Benutzer für Maschinist (Rolle «Operator» genügt für Lesen
+  und Schalten). Auf den Servern ein eigener Benutzer mit einer festen Liste erlaubter Befehle – oder Root, wenn
+  Konfigurationsdateien frei bearbeitet werden sollen (offene Frage 6).
+- **Nicht ins Internet.** Maschinist gehört ins interne Netz, die BMC in ein eigenes Verwaltungsnetz. IPMI 2.0
+  verschlüsselt die Sitzung, hat aber bekannte Schwächen, die sich nicht wegkonfigurieren lassen.
+
+### Modul 1: IPMI
+
+**Was IPMI liefert – und was nicht.** Der BMC misst die Hardware: Temperaturen, Lüfterdrehzahlen, Spannungen,
+Zustand der Netzteile, je nach Platine die Stromaufnahme. Er führt ein Ereignisprotokoll (Speicherfehler,
+ausgefallenes Netzteil, Überhitzung) und kennt Typ und Seriennummern. Er weiss **nicht**, wie stark Prozessor,
+Arbeitsspeicher und Platten ausgelastet sind – das weiss nur das Betriebssystem. Die Seite eines Servers zeigt
+darum beides zusammen: Hardware vom BMC, Auslastung über SSH (Modul 2). Fehlt einer der Zugänge, fehlt dieser Teil.
+
+**Kennzahlen.** Je Server: Zustand (in Ordnung, Warnung, kritisch), ein oder aus, Temperaturen, Lüfter, Netzteile,
+Stromaufnahme, die letzten Ereignisse; jeder Wert mit Verlauf. Die Grenzwerte liefert der BMC mit.
+
+**Schalten.** Einschalten, sanft herunterfahren (wie ein Druck auf den Knopf), hart ausschalten, Reset, aus und
+wieder ein. Startgerät für den nächsten Start wählen (Platte, Netzwerk, BIOS-Einstellungen). Die Lampe zum
+Auffinden im Schrank ein- und ausschalten.
+
+**Textkonsole.** IPMI 2.0 kennt die **Textkonsole über das Netz** (Serial over LAN). Maschinist zeigt sie im
+Browser. Damit man dort etwas sieht, muss der Server seine Ausgabe auf die serielle Schnittstelle legen: im BIOS
+(«Console Redirection») und im Betriebssystem (Startmeldungen und Anmeldung auf der seriellen Konsole).
+Maschinist zeigt je Server, was dafür einzustellen ist. Die Textkonsole ist der sichere Weg: Sie ist Standard und
+zeigt bei Supermicro auch das BIOS.
+
+**Grafische Konsole** (Entscheid 5). Für Bild, Tastatur und Maus gibt es keinen einheitlichen Standard: IPMI
+kennt nur Text, und Redfish sagt bloss, dass eine grafische Konsole vorhanden ist. Jeder Hersteller geht seinen
+eigenen Weg. Maschinist baut darum je nach Platine einen von drei Wegen:
+
+1. **Ältere Supermicro-Platinen** (etwa X9 bis X11, Konsole bisher über Java): Der BMC spricht eine abgewandelte
+   Form von VNC (Hersteller ATEN, Port 5900) mit eigener Anmeldung und eigener Bildkodierung. Maschinist meldet
+   sich am BMC an, übersetzt und zeigt das Bild im Browser – auch in Firefox. Die Kodierung hängt vom Baustein
+   des BMC und vom Stand der Firmware ab; jede Platine ist einzeln zu prüfen.
+2. **Neuere Platinen** mit eigener Konsole im Browser: Maschinist meldet sich selbst am BMC an und reicht dessen
+   Konsole durch. Man bleibt in Maschinist und braucht die Oberfläche von Supermicro nicht.
+3. **Unabhängig von der Platine:** ein Zusatzgerät je Server am Bildschirm- und USB-Anschluss, mit offener
+   Software (PiKVM, JetKVM, NanoKVM). Maschinist bindet es ein. Das ist der Ausweg für eine Platine, bei der Weg 1
+   und 2 nicht gehen; für die Synology gibt es ihn nicht (kein Bildschirmanschluss).
+
+Im Browser zeichnet noVNC das Bild (freie Software unter MPL-2.0, als eigene Dateien mitgeliefert). Auf GitHub
+gibt es kleine Projekte, die Weg 1 nachgebaut haben; sie sind jung und je nur an einzelnen Platinen geprüft,
+taugen also als Vorlage für das Protokoll, nicht als fertiger Baustein. Das Einlegen einer ISO-Datei als
+virtuelles Laufwerk gehört nicht zur ersten Fassung (offene Frage 13).
+
+Die grafische Konsole ist ein Eingriff wie die Textkonsole: Sie verlangt das Recht «schreiben», und jede Sitzung
+steht im Protokoll. Der Absprung in die Weboberfläche des BMC bleibt daneben bestehen.
+
+**Einstellen.** Lesen und ändern, was IPMI einheitlich anbietet: Netzwerk des BMC, Verhalten nach einem
+Stromausfall (aus bleiben, einschalten, wie vorher), Grenzwerte der Sensoren, Ereignisprotokoll leeren, der
+Watchdog des BMC (setzt den Server zurück, wenn das Betriebssystem sich nicht mehr meldet). Dazu, als Eigenheit
+von Supermicro, die Betriebsart der Lüfter. BIOS-Einstellungen und Firmware gehen über IPMI nicht; neuere
+Supermicro-Platinen bieten dafür Redfish an, teils nur mit Lizenz (offene Frage 3).
+
+**Synology DS1823xs+.** Kein BMC. Über SNMP kommen Temperatur, Lüfter, Zustand der Platten und der Speicherpools,
+über SSH die Auslastung. Herunterfahren und Neustart über SSH oder die Schnittstelle von DSM, Einschalten über
+Wake-on-LAN (im DSM einzuschalten). Eine Konsole vor dem Start gibt es bei diesem Gerät nicht. Ob Updates von DSM
+angestossen werden sollen, ist offen (Frage 8).
+
+### Modul 2: Systeme
+
+**Zugang einrichten.** Maschinist erzeugt ein eigenes Schlüsselpaar. Zum Einrichten zeigt es einen Befehl für den
+Zielserver: Er legt den Benutzer an, hinterlegt den öffentlichen Schlüssel und die Liste der erlaubten Befehle.
+
+**Kennzahlen.** Jede Minute: Last, Prozessor, Arbeitsspeicher, Auslagerung, Platten (belegt, frei), Laufzeit,
+Betriebssystem und Kernel, fehlgeschlagene Dienste, ausstehende Updates (davon Sicherheitsupdates), ob ein
+Neustart nötig ist.
+
+**Updates für Linux.** Zuerst `apt` (Debian, Ubuntu, Raspberry Pi OS, Proxmox), der Aufbau lässt weitere
+Paketverwalter zu (`dnf`, `zypper`).
+
+- Anzeigen, was ansteht; Paketlisten neu laden.
+- Einspielen: alles oder nur Sicherheitsupdates; ein Server, eine Gruppe oder alle, in festgelegter Reihenfolge.
+- Der Lauf wird auf dem Zielserver als eigener Auftrag gestartet und läuft zu Ende, auch wenn die Verbindung
+  abbricht – wichtig, wenn das Update SSH selbst trifft oder den Server, auf dem Maschinist läuft.
+- Die Ausgabe läuft im Browser mit und bleibt im Protokoll. Rückfragen der Pakete werden nach fester Regel
+  beantwortet (eigene Konfigurationsdateien bleiben).
+- Neustart nötig: anzeigen, auf Wunsch gleich oder im Wartungsfenster neu starten.
+- Zeitplan: Updates je Gruppe in einem Wartungsfenster, mit Meldung vorher und nachher. Pakete zurückhalten.
+
+**Windows.** Machbar über den SSH-Dienst, den Windows mitbringt (ab Windows 10 und Server 2019), und PowerShell.
+Windows erlaubt das Einspielen von Updates nicht aus einer Fernsitzung; Maschinist legt dafür eine geplante
+Aufgabe an und liest deren Ergebnis. Eigene Etappe, an einem echten Windows zu prüfen (offene Frage 7).
+
+**Watchdog.** Regeln je System oder Gruppe: nicht erreichbar, Platte voll, Last oder Arbeitsspeicher über einer
+Schwelle, Temperatur, Lüfter steht, Netzteil ausgefallen, neues kritisches Ereignis am BMC, Dienst
+fehlgeschlagen, Updates seit N Tagen offen, Neustart steht aus. Eine Regel schlägt erst an, wenn der Zustand
+mehrere Messungen anhält. Folgen: melden – und, wenn eingeschaltet (V4), eingreifen: Dienst neu starten, Server
+über SSH neu starten, oder über IPMI zurücksetzen, wenn er eine festgelegte Zeit nicht antwortet. Jeder
+automatische Eingriff hat eine Obergrenze (höchstens einmal je Stunde) und ruht im Wartungsfenster.
+
+### Modul 3: Anwendungen
+
+Eine **Anwendung** läuft auf einem System und folgt einer **Vorlage**.
+
+**Überwachen.** Läuft der Dienst (systemd)? Antwortet die Adresse (HTTP: Status, erwarteter Text, Antwortzeit,
+Zertifikat)? Ist der Port offen? Dazu Fassung, Speicher- und Prozessorverbrauch des Dienstes, die letzten Zeilen
+des Protokolls.
+
+**Eingreifen.** Starten, stoppen, neu starten, neu laden; dazu eigene Aktionen der Vorlage («Update einspielen»,
+«Zwischenspeicher leeren»).
+
+**Konfigurieren.** Die Vorlage nennt die Konfigurationsdateien. Jede lässt sich als Text bearbeiten; für Dateien
+aus Name-Wert-Zeilen (Umgebungsdateien) kann die Vorlage einzelne **Parameter** beschreiben – Name, Art,
+erlaubte Werte, Erklärung –, die dann als Formular erscheinen. Vor dem Speichern zeigt Maschinist den
+Unterschied, behält die alte Fassung, prüft auf Wunsch mit einem Befehl der Anwendung und startet den Dienst neu.
+Kommt er nicht hoch, wird die alte Fassung zurückgespielt. Geheime Werte bleiben verdeckt.
+
+**Vorlagen.** Eine Vorlage beschreibt: Dienste, Prüfungen, Konfigurationsdateien mit Parametern, Aktionen,
+Protokollquellen. Sie lässt sich aus einer eingerichteten Anwendung speichern, auf andere Systeme anwenden und
+als Datei (JSON) aus- und einlesen. Mitgeliefert werden allgemeine Vorlagen (beliebiger systemd-Dienst,
+Webserver, Datenbank); Vorlagen für eigene Anwendungen legt man selbst an. Weil die Befehle einer Vorlage auf
+den Servern laufen, dürfen nur Administratoren Vorlagen anlegen, ändern und einlesen; vor der ersten Anwendung
+zeigt Maschinist alle Befehle.
+
+### Benachrichtigungen
+
+Störung und Entwarnung gehen an einen oder mehrere Kanäle: E-Mail, dazu ein Dienst fürs Handy (ntfy, Gotify,
+Telegram) und ein frei wählbarer Webhook. Je Regel wählbar, mit Ruhezeiten und Wiederholung, solange die Störung
+anhält. Welche Kanäle zuerst gebaut werden, ist offen (Frage 5).
+
+**Wer überwacht den Maschinisten?** Fällt Maschinist selbst aus, meldet niemand etwas. Zwei Vorkehrungen: systemd
+startet den Dienst neu, wenn er sich nicht mehr meldet; und Maschinist kann regelmässig eine fremde Adresse
+aufrufen, die Alarm schlägt, wenn der Aufruf ausbleibt.
+
+### Messwerte und Verlauf
+
+Messwerte liegen in der Datenbank und werden mit dem Alter verdichtet: jede Messung für zwei Tage, Mittel über
+fünf Minuten für einen Monat, Mittel über eine Stunde für zwei Jahre (einstellbar). So bleibt die Datei auch auf
+einem Raspberry Pi klein. Die Grafiken zeichnet der Server.
+
+### Sicherung und Wiederherstellung
+
+Wie in Fünfliber: Borg, täglich und auf Knopfdruck, Wiederherstellung aus der Oberfläche und über einen
+Notfall-Befehl. Gesichert werden Datenbank, Schlüsseldatei und Einstellungen. Die Sicherung enthält damit die
+Schlüssel zu allen Servern – das Borg-Archiv muss verschlüsselt sein; Maschinist legt es so an und warnt bei
+einem unverschlüsselten.
+
+### Prüfen ohne echte Geräte
+
+Die Tests laufen ohne Hardware: gegen einen nachgestellten BMC, einen SSH-Dienst im Testlauf und aufgezeichnete
+Antworten. Der Zeitgeber läuft in den Tests nicht mit. Was nur an echten Geräten zu prüfen ist (Sensoren der
+Supermicro-Platinen, Konsole, Synology, Windows), steht je Etappe unter «Offen» – und wird an einem Server
+geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
+
+## 5. Etappen
+
+| Etappe | Inhalt | Stand |
+|---|---|---|
+| E0 | Gerüst aus Fünfliber: Anmeldung, Benutzer, Rechte je Modul, vier Sprachen, zweiter Faktor, leeres Dashboard, Installer und Dienst, CI auf x64 und ARM | gebaut (0.1.0); Installer und CI laufen erst mit dem Upload auf GitHub |
+| E1 | Systeme und Gruppen erfassen; Zugangsdaten verschlüsselt; Protokoll der Eingriffe; Zeitgeber und Aufträge; Sicherung und Wiederherstellung mit Borg | gebaut (0.2.0) |
+| E2 | IPMI lesen: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | offen |
+| E3 | IPMI schalten und einstellen: ein, aus, Reset, Startgerät, Lampe; Netzwerk des BMC, Verhalten nach Stromausfall, Grenzwerte, Lüfter-Betriebsart | offen |
+| E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen, Regeln auf Werte des BMC, Kanäle, Ruhezeiten, Wartungsfenster | offen |
+| E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
+| E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | offen |
+| E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | offen |
+| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | offen |
+| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
+| E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
+| E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | offen |
+| E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | offen |
+| E13 | Windows: Kennzahlen, Updates, Neustart | offen |
+| E14 | Abschluss: Dashboard mit Kennzahlen aller Module; Schnittstelle für einen Agenten; Docker als zweiter Weg | offen |
+
+Die Sicherung kommt früh (E1), weil ab dann Zugangsdaten im System liegen. Die Benachrichtigungen kommen vor den
+Konsolen (E4), weil ein Lüfter, der steht, sich melden soll, sobald Maschinist ihn sieht. Die grafische Konsole
+(E6) ist die Etappe mit dem grössten Risiko: Ob sie auf einer Platine läuft, zeigt erst der Versuch am echten
+Gerät. Sie hält die folgenden Etappen nicht auf – geht sie auf einer Platine nicht, bleibt dort der Absprung in
+die Weboberfläche des BMC oder ein Zusatzgerät.
+
+## 6. Vorschläge für weitere Module
+
+| Vorschlag | Inhalt | Nutzen |
+|---|---|---|
+| Virtualisierung | Proxmox: Container und virtuelle Maschinen sehen, starten, stoppen; **Schnappschuss vor jedem Update** und Rückweg | Macht Updates gefahrlos |
+| Sicherungen | Borg-Archive überwachen: Alter der letzten Sicherung, Grösse, Prüflauf; dazu «Lebenszeichen» für nächtliche Aufträge (bleibt der Aufruf aus, gibt es Alarm) | Eine Sicherung, die still ausfällt, fällt sonst erst beim Wiederherstellen auf |
+| Zertifikate und Adressen | Ablauf von TLS-Zertifikaten und Domains, DNS-Einträge | Kein abgelaufenes Zertifikat mehr |
+| Strom | Unterbrechungsfreie Stromversorgung (NUT): bei Stromausfall geordnet herunterfahren, danach über IPMI in der richtigen Reihenfolge wieder einschalten. Stromaufnahme je Server als Verbrauch und Kosten | Schont Platten und Daten |
+| Zeitpläne | Server nach Plan aus- und einschalten (nachts, in den Ferien) | Spart Strom |
+| Inventar | Hardware, Seriennummern, Firmware-Stände, Betriebssysteme, Adressen an einem Ort; Hinweis auf veraltete Firmware | Übersicht, Garantiefälle |
+| Sicherheit | Offene Sicherheitsupdates, fehlgeschlagene Anmeldungen, Zustand von Firewall und CrowdSec, offene Ports | Sieht, was sonst niemand ansieht |
+| Netzwerk | Switches, Router, Zugangspunkte über SNMP | Ganzes Netz im Blick |
+| Container | Docker-Container wie Anwendungen behandeln | Für Server mit Docker |
+| Statusseite | Schlichte Seite nur zum Lesen: Was läuft, was ist gestört | Für Mitbenutzer ohne Konto |
+
+## 7. Offen
+
+| Nr. | Frage | Braucht es für |
+|---|---|---|
+| 1 | Wo läuft Maschinist? Er sollte nicht allein auf einem Server laufen, den er überwacht – fällt dieser aus, meldet niemand etwas. Am besten ein Raspberry Pi oder ein kleiner eigener Rechner | E0 |
+| 2 | Erreicht dieser Rechner das Netz der BMC (IPMI: UDP-Port 623)? | E2 |
+| 3 | Welche Supermicro-Platinen sind es (genaue Bezeichnung)? Davon hängt ab, was neben IPMI geht (Redfish), welcher Weg zur grafischen Konsole passt und was eine Lizenz verlangt | E2, E3, E6 |
+| 4 | Welcher Server darf zum Prüfen aus- und eingeschaltet werden? Je BMC braucht es einen Benutzer für Maschinist | E2, E3 |
+| 5 | Welche Kanäle für Meldungen zuerst (E-Mail, ntfy, Gotify, Telegram, Webhook)? | E4 |
+| 6 | SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root? Das Bearbeiten beliebiger Konfigurationsdateien (Modul 3) verlangt praktisch Root | E7, E11 |
+| 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
+| 8 | Synology: Sollen Updates von DSM angestossen werden oder nur gemeldet? Was SNMP und die Schnittstelle von DSM an diesem Modell liefern, ist am Gerät zu prüfen | E9 |
+| 9 | Rechte feiner als je Modul – je Gruppe von Systemen (etwa: darf nur die Testserver schalten)? | E1 |
+| 10 | Wahl der Bibliotheken: vorgesehen sind `pyghmi` (IPMI, bringt einen nachgestellten BMC für Tests mit), `asyncssh` (SSH) und `pysnmp` (SNMP) – alle ohne eigenen Maschinencode. Bewährt sich `pyghmi` an den echten Platinen nicht, ist `ipmitool` aus Debian der zweite Weg. Zu prüfen am Anfang der jeweiligen Etappe | E2, E7, E9 |
+| 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
+| 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
+| 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |

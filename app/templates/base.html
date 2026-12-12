@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{{ site_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ release }}">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <script src="/static/app.js?v={{ release }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><img src="/static/icon.svg" width="26" height="26" alt=""><span>{{ site_name }}</span></a>
+    {% set p = request.url.path %}
+    <nav class="mainnav" aria-label="{{ t('nav.label') }}">
+      <a href="/" class="{{ 'active' if p == '/' }}">{{ t('nav.dashboard') }}</a>
+      {% for m in nav_modules %}
+      <a href="{{ m.path }}" class="{{ 'active' if p.startswith(m.path) }}">{{ t('mod.' ~ m.key ~ '.name') }}</a>
+      {% endfor %}
+    </nav>
+    <details class="usermenu">
+      <summary class="user-chip" title="{{ user.display_name or user.username }}">{{ (user.display_name or user.username)[:1]|upper }}</summary>
+      <div class="usermenu-panel">
+        <div class="usermenu-name">{{ user.display_name or user.username }}<span>@{{ user.username }}{% if user.role == 'admin' %} · {{ t('users.role_admin') }}{% endif %}</span></div>
+        <a href="/konto">{{ t('nav.account') }}</a>
+        {% if user.role == 'admin' %}
+        <a href="/admin/benutzer">{{ t('nav.users') }}</a>
+        <a href="/admin/systeme">{{ t('nav.systems') }}</a>
+        <a href="/admin/protokoll">{{ t('nav.audit') }}</a>
+        <a href="/admin/auftraege">{{ t('nav.jobs') }}</a>
+        <a href="/admin/sicherung">{{ t('nav.backup') }}</a>
+        {% endif %}
+        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ t('nav.logout') }}</button></form>
+      </div>
+    </details>
+  </div>
+</header>
+{% endif %}
+{% if flash %}<div class="flash flash-{{ flash.kind }}" role="status">{{ flash.msg }}</div>{% endif %}
+<main class="{% block main_class %}container{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+<footer class="footer">
+  <span>{{ site_name }} {{ release }} · {{ t('footer.license') }}</span>
+  <form class="langs" method="post" action="/sprache" aria-label="{{ t('nav.language') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.url.path }}">
+    {% for code in LANGS %}
+    <button name="lang" value="{{ code }}" lang="{{ code }}" class="{{ 'on' if code == lang }}"{% if code == lang %} aria-current="true"{% endif %}>{{ LANG_NAMES[code] }}</button>
+    {% endfor %}
+  </form>
+</footer>
+</body>
+</html>

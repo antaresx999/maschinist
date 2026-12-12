@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.audit') }} · {{ site_name }}{% endblock %}
+{% macro link(n) %}/admin/protokoll?seite={{ n }}{% if f.aktion %}&amp;aktion={{ f.aktion|urlencode }}{% endif %}{% if f.system %}&amp;system={{ f.system }}{% endif %}{% if f.benutzer %}&amp;benutzer={{ f.benutzer|urlencode }}{% endif %}{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.audit') }}</h1>
+    <p class="muted">{{ t('audit.intro') }}</p>
+  </div>
+</div>
+<form class="card filters" method="get" action="/admin/protokoll">
+  <label>{{ t('audit.action') }}
+    <select name="aktion">
+      <option value="">{{ t('audit.all') }}</option>
+      {% for a in actions %}<option value="{{ a }}"{{ ' selected' if f.aktion == a }}>{{ t('audit.a_' ~ a) }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('audit.who') }}
+    <select name="benutzer">
+      <option value="">{{ t('audit.all') }}</option>
+      {% for u in users %}<option value="{{ u }}"{{ ' selected' if f.benutzer|lower == u|lower }}>{{ u }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('audit.system') }}
+    <select name="system">
+      <option value="0">{{ t('audit.all') }}</option>
+      {% for s in systems_seen %}<option value="{{ s.id }}"{{ ' selected' if f.system == s.id }}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="filter-actions"><button class="btn">{{ t('audit.filter') }}</button></div>
+</form>
+{% if rows %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('audit.when') }}</th><th>{{ t('audit.who') }}</th><th>{{ t('audit.action') }}</th><th>{{ t('audit.system') }}</th><th class="hide-sm">{{ t('audit.detail') }}</th><th>{{ t('audit.result') }}</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="nowrap">{{ r.at|dt }}</td>
+    <td>{{ r.username or t('audit.self') }}{% if r.ip %}<div class="sub mono">{{ r.ip }}</div>{% endif %}</td>
+    <td>{{ t('audit.a_' ~ r.action) }}</td>
+    <td>{{ r.system_name }}</td>
+    <td class="hide-sm sub">{{ r.detail }}</td>
+    <td>{% if r.ok %}<span class="tag state-new">{{ t('audit.ok') }}</span>{% else %}<span class="tag state-error">{{ t('audit.failed') }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<div class="actions between">
+  {% if page > 1 %}<a class="btn" href="{{ link(page - 1) }}">{{ t('audit.newer') }}</a>{% else %}<span></span>{% endif %}
+  {% if more %}<a class="btn" href="{{ link(page + 1) }}">{{ t('audit.older') }}</a>{% endif %}
+</div>
+{% else %}
+<div class="card empty"><p class="muted">{{ t('audit.none') }}</p></div>
+{% endif %}
+{% endblock %}

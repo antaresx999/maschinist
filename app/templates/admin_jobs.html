@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.jobs') }} · {{ site_name }}{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('nav.jobs') }}</h1>
+    <p class="muted">{{ t('job.intro') }}</p>
+  </div>
+</div>
+{% if not timer %}<p class="notice warn">{{ t('job.timer_off') }}</p>{% endif %}
+{% if rows %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('job.number') }}</th><th>{{ t('job.kind') }}</th><th>{{ t('job.state') }}</th><th class="hide-sm">{{ t('job.by') }}</th><th class="hide-sm">{{ t('job.created') }}</th><th></th></tr></thead>
+  <tbody>
+  {% for j in rows %}
+  <tr>
+    <td>{{ j.id }}</td>
+    <td>{{ t('job.kind_' ~ j.kind) }}{% if j.title or j.system_name %}<div class="sub">{{ j.system_name or '' }}{{ ' · ' if j.system_name and j.title }}{{ j.title }}</div>{% endif %}</td>
+    <td><span class="tag {{ 'state-new' if j.state == 'done' else 'state-error' if j.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ j.state) }}</span>{% if j.result %}<div class="sub">{{ j.result|truncate(120) }}</div>{% endif %}</td>
+    <td class="hide-sm">{{ j.username or t('audit.self') }}</td>
+    <td class="hide-sm nowrap">{{ j.created_at|dt }}</td>
+    <td class="row-actions"><a class="btn sm" href="/admin/auftraege/{{ j.id }}">{{ t('job.open') }}</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="card empty"><p class="muted">{{ t('job.none') }}</p></div>
+{% endif %}
+{% endblock %}

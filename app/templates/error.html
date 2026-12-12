@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ t('error.title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="card empty">
+  <p class="error-code">{{ code }}</p>
+  <h1>{{ message }}</h1>
+  <p><a class="btn" href="/">{{ t('error.back') }}</a></p>
+</div>
+{% endblock %}

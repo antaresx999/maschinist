@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ t('mod.' ~ module.key ~ '.name') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="tile-head">
+    {% include "_icon.html" %}
+    <div>
+      <h1>{{ t('mod.' ~ module.key ~ '.name') }}</h1>
+      <p class="muted">{{ t('mod.' ~ module.key ~ '.desc') }}</p>
+    </div>
+  </div>
+  <span class="tag">{{ t('module.your_access', level=t('level.write' if level == WRITE else 'level.read')) }}</span>
+</div>
+<div class="card">
+  <h2>{{ t('module.planned_title') }}</h2>
+  <p class="muted">{{ t('module.planned', stage=module.stage) }}</p>
+  <ul class="plain">
+    {% for item in t('mod.' ~ module.key ~ '.plan') %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+</div>
+{% endblock %}

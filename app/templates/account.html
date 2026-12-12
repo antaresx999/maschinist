@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.account') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ t('nav.account') }}</h1></div>
+<form class="card narrow" method="post" action="/konto">
+  <h2>{{ t('account.profile') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="profile">
+  <div class="row">
+    <label>{{ t('users.display_name') }}<input name="display_name" value="{{ user.display_name }}" maxlength="80" autocomplete="name"></label>
+    <label>{{ t('account.language') }}
+      <select name="lang">
+        <option value="">{{ t('account.language_auto') }}</option>
+        {% for code in LANGS %}<option value="{{ code }}"{{ ' selected' if user.lang == code }}>{{ LANG_NAMES[code] }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
+</form>
+<form class="card narrow" method="post" action="/konto">
+  <h2>{{ t('account.password_title') }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
+  <label>{{ t('account.current_password') }}<input type="password" name="current" autocomplete="current-password" required></label>
+  <div class="row">
+    <label>{{ t('account.new_password') }}<input type="password" name="password" minlength="{{ password_min }}" autocomplete="new-password" required></label>
+    <label>{{ t('account.repeat_password') }}<input type="password" name="repeat" minlength="{{ password_min }}" autocomplete="new-password" required></label>
+  </div>
+  <p class="hint">{{ t('account.password_hint', n=password_min) }}</p>
+  <div class="actions"><button class="btn primary">{{ t('account.change_password') }}</button></div>
+</form>
+<div class="card narrow">
+  <h2>{{ t('account.totp_title') }} {% if user.totp_on %}<span class="tag state-new">{{ t('account.totp_state_on') }}</span>{% else %}<span class="tag grey">{{ t('account.totp_state_off') }}</span>{% endif %}</h2>
+  <p class="muted">{{ t('account.totp_intro') }}</p>
+  {% if not user.totp_on %}
+  <form method="post" action="/konto">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_start">
+    <label>{{ t('login.password') }}<input type="password" name="current" autocomplete="current-password" required></label>
+    <div class="actions">
+      {% if totp_pending %}<a class="btn" href="/konto/zweiter-faktor">{{ t('account.totp_continue') }}</a>{% endif %}
+      <button class="btn primary">{{ t('account.totp_setup') }}</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="{{ 'hint warn' if codes_left < 3 else 'hint' }}">{{ t('account.codes_left', n=codes_left) }}</p>
+  <form method="post" action="/konto">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_codes">
+    <label>{{ t('login.password') }}<input type="password" name="current" autocomplete="current-password" required></label>
+    <div class="actions"><button class="btn">{{ t('account.codes_new') }}</button></div>
+  </form>
+  <form class="section-form" method="post" action="/konto" data-confirm="{{ t('account.totp_off_confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_off">
+    <div class="row">
+      <label>{{ t('login.password') }}<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>{{ t('login.code') }}<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required></label>
+    </div>
+    <div class="actions"><button class="btn danger">{{ t('account.totp_off') }}</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
