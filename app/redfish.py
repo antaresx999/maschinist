@@ -12,6 +12,7 @@ import base64
 import hashlib
 import http.client
 import json
+import re
 import ssl
 
 from . import ipmi
@@ -338,6 +339,31 @@ def rearm(access, secret):
 FAN_NAMES = {"standard": "Standard", "full": "FullSpeed", "optimal": "Optimal", "heavyio": "HeavyIO"}
 FAN_PATH = "/Oem/Supermicro/FanMode"            # Eigenheit von Supermicro, unterhalb des BMC
 RAKP_PATH = "/Oem/Supermicro/SMCRAKP"
+
+
+IKVM_PATH = "/Oem/Supermicro/IKVM"
+# Die Adresse, unter der ein Supermicro-BMC seine grafische Konsole öffnet: eine Stelle auf ihm selbst, nie eine
+# Adresse mit eigenem Rechnernamen – dorthin wird ein Browser geschickt.
+IKVM_URI = re.compile(r"/[A-Za-z0-9_\-]+(?:/[A-Za-z0-9_\-]+)*\.IKVM")
+
+
+def console_link(access, secret):
+    """Die grafische Konsole des BMC im Browser (Eigenheit von Supermicro): (Adresse, Fingerabdruck des Zertifikats).
+
+    Der BMC gibt über Redfish eine Stelle heraus, die einen Schlüssel für genau diese eine Sitzung trägt; wer sie
+    aufruft, steht ohne Anmeldung in der Konsole. Wirft ``RedfishError`` – mit ``cause`` 'absent', wenn der BMC keine
+    solche Konsole anbietet.
+    """
+    with Session(access, secret) as session:
+        found = _optional(session, paths(session)["manager"] + IKVM_PATH)
+        uri = found.get("URI")
+        if not isinstance(uri, str) or not uri:
+            raise RedfishError("Der BMC bietet über Redfish keine grafische Konsole an.", "absent")
+        if not IKVM_URI.fullmatch(uri):
+            raise RedfishError("Der BMC nennt für seine Konsole eine Adresse, die Maschinist nicht erwartet.")
+        host = "[{}]".format(session.host) if ":" in session.host else session.host
+        port = "" if session.port == 443 else ":{}".format(session.port)
+        return "https://{}{}{}".format(host, port, uri), session.fingerprint
 
 
 def _optional(session, path):

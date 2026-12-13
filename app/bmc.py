@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 
-from . import config, db, ipmi, metrics, modules, redfish, systems, tasks, vault, watch
+from . import config, console, db, ipmi, metrics, modules, redfish, systems, tasks, vault, watch
 
 log = logging.getLogger("maschinist.bmc")
 
@@ -179,6 +179,29 @@ def act(system_id, kind, **params):
     raise NotPossible(kind)
 
 
+REDFISH_PORT = 443
+
+
+def graphical_link(system_id):
+    """Adresse, unter der der BMC seine grafische Konsole im Browser öffnet – mit einem Schlüssel für diese eine
+    Sitzung. Das geht nur über Redfish: Ist beim Zugang IPMI gewählt, fragt Maschinist mit demselben Benutzer am
+    üblichen Port von HTTPS. Wirft ``NotPossible`` (kein Zugang) oder ``redfish.RedfishError``."""
+    with db.get() as conn:
+        access = systems.accesses(conn, system_id).get("bmc")
+        if not access:
+            raise NotPossible("kein Zugang")
+        access["options"] = json.loads(access.get("options") or "{}")
+        secret = systems.secret_of(conn, system_id, "bmc")
+    if (access["options"].get("protocol") or "ipmi") != "redfish":
+        access = dict(access, port=REDFISH_PORT)
+    url, pin = redfish.console_link(access, secret)
+    if pin and not access["options"].get("tls_pin"):      # wie beim Lesen: beim ersten Mal das Zertifikat merken
+        with db.get() as conn:
+            conn.execute("UPDATE accesses SET options=? WHERE system_id=? AND kind='bmc'",
+                         (json.dumps(dict(access["options"], tls_pin=pin)), system_id))
+    return url
+
+
 def poll_all():
     with db.get() as conn:
         ids = targets(conn)
@@ -195,6 +218,7 @@ def forget(conn, system_id):
     """Der Zugang ist weg: Der Stand gilt nicht mehr. Messwerte und Ereignisse bleiben als Verlauf."""
     conn.execute("DELETE FROM bmc_state WHERE system_id=?", (system_id,))
     watch.close_kinds(conn, system_id, watch.BMC_KINDS)
+    console.forget(system_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -213,6 +237,10 @@ def _shape(row):
     policy = row["chassis"].get("Power Restore Policy", "")          # nennt nur IPMI, bei jeder Abfrage
     row["policy"] = policy if policy in ipmi.POLICIES else ""
     row["protocol"] = json.loads(row.pop("access_options", None) or "{}").get("protocol") or "ipmi"
+    # die Weboberfläche des BMC: am üblichen Port von HTTPS – ausser Redfish läuft an einem eigenen
+    host = "[{}]".format(row["bmc_address"]) if ":" in (row["bmc_address"] or "") else row["bmc_address"]
+    own_port = row["protocol"] == "redfish" and row.get("bmc_port") not in (None, 443)
+    row["web_url"] = "https://{}{}/".format(host, ":{}".format(row["bmc_port"]) if own_port else "")
     row["inventory"] = json.loads(row.get("inventory") or "{}")
     row["settings"] = row["inventory"].get("settings") or {}
     row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
@@ -228,7 +256,7 @@ def _shape(row):
     return row
 
 
-SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS bmc_address, a.options AS access_options, "
+SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS bmc_address, a.port AS bmc_port, a.options AS access_options, "
           "b.checked_at, b.ok, b.error, b.cause, b.power, b.health, b.watts, b.data, b.read_at, b.inventory, b.inventory_at, b.events_at, "
           "strftime('%s','now') - strftime('%s', b.checked_at) AS age "
           "FROM systems s JOIN accesses a ON a.system_id=s.id AND a.kind='bmc' "

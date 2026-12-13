@@ -41,6 +41,7 @@ class FakeBmc:
         self.hot = self.off = self.psu_bad = self.no_power = self.intrusion = self.forbidden = self.garbage = False
         self.readonly = self.led = self.cleared = False
         self.fan, self.rakp = "Optimal", "Disabled"
+        self.ikvm, self.ikvm_uri, self.ikvm_count = True, "", 0      # grafische Konsole: angeboten? eigene Adresse? wie oft gefragt?
         self.boot = {"BootSourceOverrideEnabled": "Disabled", "BootSourceOverrideMode": "Legacy", "BootSourceOverrideTarget": "None"}
         self.writes = []            # die Eingriffe, die angekommen sind: (Art, Adresse, Inhalt)
         self.requests = []          # die Adressen der Anfragen, die angemeldet angekommen sind
@@ -102,6 +103,8 @@ class FakeBmc:
             "/redfish/v1/Managers/1/Oem/Supermicro/FanMode": {
                 "Mode": self.fan, "Mode@Redfish.AllowableValues": ["Standard", "FullSpeed", "Optimal", "HeavyIO"]},
             "/redfish/v1/Managers/1/Oem/Supermicro/SMCRAKP": {"Mode": self.rakp},
+            "/redfish/v1/Managers/1/Oem/Supermicro/IKVM": {"Id": "IKVM", "Current interface": "HTML 5", "URI": self.ikvm_uri or (
+                "/redfish/Muster{:04d}Schluessel.IKVM".format(self.ikvm_count))} if self.ikvm else None,
             "/redfish/v1/Managers/1/EthernetInterfaces": {"Members": [{"@odata.id": "/redfish/v1/Managers/1/EthernetInterfaces/1"},
                                                                        {"@odata.id": "/redfish/v1/Managers/1/EthernetInterfaces/ToHost"}]},
             "/redfish/v1/Managers/1/EthernetInterfaces/1": {
@@ -136,6 +139,10 @@ class FakeBmc:
                 self.wfile.write(data)
 
             def do_GET(self):
+                if self.path.endswith(".IKVM"):          # die Konsole selbst: ohne Anmeldung, der Schlüssel steht in der Adresse
+                    return self.reply(200, b"<html><title>Console Redirection - nachgestellt</title></html>")
+                if self.path.endswith("/IKVM"):
+                    bmc.ikvm_count += 1
                 bmc.attempts += 1
                 try:
                     user, _, password = base64.b64decode(self.headers.get("Authorization", "")[6:]).decode("utf-8").partition(":")

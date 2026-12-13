@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ t('con.title') }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/xterm/xterm.css?v={{ release }}">
+<script src="/static/xterm/xterm.js?v={{ release }}" defer></script>
+<script src="/static/konsole.js?v={{ release }}" defer></script>{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/ipmi">{{ t('mod.ipmi.name') }}</a> › <a href="/ipmi/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('con.title') }} <span class="tag {{ 'level-ok' if live else 'grey' }}" id="konsole-stand">{{ t('con.state_live') if live else t('con.state_off') }}</span></h1>
+    <p class="muted">{{ entry.name }} · BMC {{ entry.bmc_address }} · {{ t('con.via_ipmi') }}{% if live %} · {{ t('con.started', who=session.started_by) }}{% endif %}</p>
+  </div>
+  <div class="head-actions">
+    <form method="post" action="/ipmi/{{ entry.id }}/bild" target="_blank"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('kvm.title') }}</button></form>
+    <a class="btn" href="{{ entry.web_url }}" target="_blank" rel="noopener noreferrer">{{ t('con.webui') }}</a>
+    {% if live %}
+    <form method="post" action="/ipmi/{{ entry.id }}/konsole" data-confirm="{{ t('con.stop_confirm') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="stop"><button class="btn danger">{{ t('con.stop') }}</button></form>
+    {% else %}
+    <form method="post" action="/ipmi/{{ entry.id }}/konsole"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="start"><button class="btn primary">{{ t('con.start') }}</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if rakp_on and not live %}
+<p class="notice warn">{{ t('con.rakp_on') }}</p>
+{% endif %}
+{% if info and not info.enabled %}
+<p class="notice warn">{{ t('con.err_disabled') }}</p>
+{% endif %}
+
+{% if session %}
+<div class="card console-card">
+  <div class="console-bar">
+    <label class="inline">{{ t('con.size') }}
+      <select id="konsole-groesse" aria-label="{{ t('con.size') }}"><option value="fenster">{{ t('con.size_auto') }}</option>{% for s in sizes %}<option value="{{ s }}">{{ s|replace('x', ' × ') }}</option>{% endfor %}</select>
+      <span class="sub" id="konsole-mass"></span>
+    </label>
+    {% if live %}<button type="button" class="btn sm" id="konsole-stty" title="{{ t('con.size_send_hint') }}">{{ t('con.size_send') }}</button>{% endif %}
+    {% if live %}
+    <span class="console-keys" aria-label="{{ t('con.keys') }}">
+      <span class="sub">{{ t('con.keys') }}</span>
+      {% for label, data in keys %}<button type="button" class="btn sm" data-taste="{{ data }}">{{ label }}</button>{% endfor %}
+    </span>
+    {% endif %}
+    <span class="sub" id="konsole-meldung" role="status" aria-live="polite"></span>
+  </div>
+  <div id="terminal" class="console-screen" data-strom="/ipmi/{{ entry.id }}/konsole/strom?sitzung={{ session.id }}"
+       data-eingabe="/ipmi/{{ entry.id }}/konsole/eingabe" data-csrf="{{ csrf }}" data-live="{{ '1' if live else '0' }}"
+       data-text-live="{{ t('con.state_live') }}" data-text-off="{{ t('con.state_off') }}" data-text-lost="{{ t('con.lost') }}"
+       data-text-ended="{{ t('con.ended') }}" data-text-noinput="{{ t('con.no_input') }}"></div>
+  <noscript><p class="notice warn">{{ t('con.noscript') }}</p></noscript>
+  <p class="hint">{{ t('con.shared', minutes=idle_minutes) }}</p>
+  {% if not live %}
+  <form class="actions left" method="post" action="/ipmi/{{ entry.id }}/konsole"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="force">
+    <button class="btn sm">{{ t('con.force') }}</button><span class="sub">{{ t('con.force_hint') }}</span></form>
+  {% endif %}
+</div>
+{% else %}
+<div class="card empty"><h2>{{ t('con.none_title') }}</h2><p class="muted">{{ t('con.none_text') }}</p></div>
+{% endif %}
+
+<details class="card" data-remember="konsole-anleitung"{{ '' if session else ' open' }}>
+  <summary><h2>{{ t('con.guide') }}</h2></summary>
+  <p class="muted">{{ t('con.guide_intro') }}</p>
+  {% if info %}<p class="notice">{{ t('con.guide_bmc', state=t('con.sol_on') if info.enabled else t('con.sol_off'), rate=info.rate or '?', privilege=info.privilege or '?') }}</p>{% endif %}
+  <h3>{{ t('con.guide_bios_title') }}</h3>
+  <p>{{ t('con.guide_bios') }}</p>
+  <h3>{{ t('con.guide_linux_title') }}</h3>
+  <p>{{ t('con.guide_linux') }}</p>
+  <pre class="log">GRUB_CMDLINE_LINUX="console=tty0 console=ttyS1,115200n8"
+GRUB_TERMINAL="console serial"
+GRUB_SERIAL_COMMAND="serial --unit=1 --speed=115200"</pre>
+  <p class="hint">{{ t('con.guide_linux_after') }}</p>
+  <h3>{{ t('con.size') }}</h3>
+  <p>{{ t('con.guide_size') }}</p>
+  <h3>{{ t('con.guide_keys_title') }}</h3>
+  <p>{{ t('con.guide_keys') }}</p>
+</details>
+{% endblock %}

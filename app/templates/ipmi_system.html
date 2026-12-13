@@ -8,7 +8,12 @@
     <h1>{{ entry.name }} <span class="tag level-{{ entry.level }}">{{ t('ipmi.level_' ~ entry.level) }}</span>{% if entry.power %} <span class="tag {{ 'grey' if entry.power == 'off' }}">{{ t('ipmi.power_' ~ entry.power) }}</span>{% endif %}</h1>
     <p class="muted">{{ entry.group_name or t('sys.no_group') }} · BMC {{ entry.bmc_address }} · {{ t('sys.protocol_' ~ entry.protocol) }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
   </div>
-  <form method="post" action="/ipmi/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
+  <div class="head-actions">
+    {% if can_write %}<a class="btn" href="/ipmi/{{ entry.id }}/konsole" target="_blank" rel="noopener">{{ t('con.title') }}</a>
+    <form method="post" action="/ipmi/{{ entry.id }}/bild" target="_blank"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('kvm.title') }}</button></form>{% endif %}
+    <a class="btn" href="{{ entry.web_url }}" target="_blank" rel="noopener noreferrer">{{ t('con.webui') }}</a>
+    <form method="post" action="/ipmi/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
+  </div>
 </div>
 {% if entry.level == 'pending' %}
 <p class="notice">{{ t('ipmi.pending_text') }}</p>

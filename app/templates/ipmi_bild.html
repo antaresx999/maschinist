@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ t('kvm.title') }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block head %}{% if url %}<meta http-equiv="refresh" content="0; url={{ url }}">{% endif %}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/ipmi">{{ t('mod.ipmi.name') }}</a> › <a href="/ipmi/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head"><h1>{{ t('kvm.title') }}</h1></div>
+{% if url %}
+<div class="card narrow">
+  <p>{{ t('kvm.opening') }}</p>
+  <div class="actions left"><a class="btn primary" href="{{ url }}" rel="noopener noreferrer">{{ t('kvm.open_link') }}</a></div>
+  <p class="hint">{{ t('kvm.hint') }}</p>
+</div>
+{% elif ask %}
+<form class="card narrow" method="post" action="/ipmi/{{ entry.id }}/bild">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p>{{ t('kvm.ask', name=entry.name) }}</p>
+  <div class="actions left"><button class="btn primary">{{ t('kvm.open_link') }}</button></div>
+  <p class="hint">{{ t('kvm.hint') }}</p>
+</form>
+{% else %}
+<div class="alert" role="alert">{{ t('kvm.failed', why=why, reason=reason or '–') }}</div>
+<div class="card narrow">
+  <p>{{ t('kvm.fallback') }}</p>
+  <div class="actions left"><a class="btn" href="{{ entry.web_url }}" target="_blank" rel="noopener noreferrer">{{ t('con.webui') }}</a>
+    <a class="btn" href="/ipmi/{{ entry.id }}">{{ entry.name }}</a></div>
+</div>
+{% endif %}
+{% endblock %}

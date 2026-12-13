@@ -213,6 +213,19 @@ input.narrow-num { width: 5.5rem; margin: 0; }
 .table td select { margin: 0; width: auto; }
 .table th .sub { font-weight: 400; text-transform: none; letter-spacing: 0; }
 
+/* Textkonsole */
+.head-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
+.console-card { max-width: none; }
+.console-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-bottom: .7rem; }
+.console-bar label.inline { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .85rem; }
+.console-bar select { width: auto; margin: 0; }
+.console-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.console-screen { background: #000; border-radius: 8px; padding: 8px; overflow-x: auto; }
+.console-screen > .xterm { width: max-content; }
+details.card > summary { cursor: pointer; }
+details.card > summary h2 { display: inline; }
+details.card h3 { font-size: .95rem; margin: 1.1rem 0 .3rem; }
+
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }
 ol.steps li { margin-bottom: 1rem; }

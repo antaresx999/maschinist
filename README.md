@@ -9,7 +9,7 @@ Italienisch, Französisch oder Englisch.
 > Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Vom Modul IPMI ist das Lesen
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
-> und Einstellen (E3) und der Watchdog mit Meldungen über E-Mail und Gotify (E4). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -104,6 +104,37 @@ erneuert, speichert man den Zugang neu.
 
 Lehnt ein BMC die Anmeldung ab, nennt Maschinist den Grund und versucht es von selbst erst nach einer Viertelstunde
 wieder: Ein BMC sperrt ein Konto nach wenigen Fehlversuchen.
+
+## Textkonsole
+
+Auf der Seite eines Servers öffnet «Textkonsole» dessen serielle Konsole im Browser – über den BMC (IPMI 2.0,
+Serial over LAN), also auch dann, wenn das Betriebssystem nicht läuft. Bei Supermicro erscheinen dort auch der
+Start und das BIOS.
+
+- Die Konsole läuft immer über IPMI (UDP-Port 623), mit Benutzer und Passwort des Zugangs – auch wenn Maschinist
+  den BMC sonst über Redfish liest.
+- Wer das Recht «schreiben» am Modul IPMI hat, sieht dieselbe Konsole. Öffnen und Trennen stehen im Protokoll; was
+  getippt wird, nicht.
+- Die Sitzung läuft in Maschinist weiter, wenn man die Seite schliesst; nach zehn Minuten ohne Zuschauer wird sie
+  getrennt.
+- Die Konsole öffnet sich in einem neuen Fenster und füllt es; feste Grössen (etwa 80 × 24 für das BIOS) lassen sich
+  wählen. «Grösse an die Shell senden» teilt Linux die Grösse mit, damit auch vi oder top das ganze Fenster nutzen.
+- Zu sehen ist nur, was der Server auf seine serielle Schnittstelle ausgibt. Was dafür im BIOS und in Linux
+  einzustellen ist, steht als Anleitung auf der Seite.
+
+Im Browser zeichnet [xterm.js](https://xtermjs.org) das Terminal (MIT-Lizenz, mitgeliefert unter
+`app/static/xterm/`). Daneben führt «Weboberfläche des BMC» in die Oberfläche des Herstellers.
+
+## Grafische Konsole
+
+«Grafische Konsole» öffnet Bild, Tastatur und Maus des Servers – in der Konsole, die der BMC selbst im Browser
+mitbringt. Maschinist holt dafür über Redfish eine Adresse, die einen Schlüssel für genau eine Sitzung trägt, und
+schickt den Browser in einem neuen Fenster dorthin: ohne Anmeldung am BMC und ohne Umweg durch die Oberfläche des
+Herstellers.
+
+Das geht bei BMC, die eine solche Adresse herausgeben – bisher neuere Supermicro-Platinen (gelesen an den Baureihen
+X12 und X13). Der Browser muss den BMC selbst erreichen und dessen Zertifikat annehmen; das Bild läuft nicht über
+Maschinist. Wer die Konsole öffnet, steht im Protokoll.
 
 ## Störungen und Meldungen
 

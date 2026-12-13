@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, bmc, db, systems
+from . import audit, bmc, console, db, systems
 from .security import require_csrf
 from .web import client_ip, flash, render, require_admin, tr
 
@@ -129,6 +129,7 @@ async def edit(request: Request, system_id: int):
                 return back(here + "#zugang-" + kind)
             if action == "delete":
                 systems.delete_system(conn, system_id)
+                console.forget(system_id)
                 audit.record(conn, "system_deleted", who=admin, system=row, ip=ip)
                 flash(request, "sys.deleted", name=row["name"])
                 return back()

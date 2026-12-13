@@ -55,6 +55,9 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 7 | IPMI läuft über das Programm **`ipmitool`**, nicht über eine Python-Bibliothek. Gründe: Es ist das Programm, mit dem die Hersteller ihre Geräte beschreiben; jeder Aufruf lässt sich auf der Befehlszeile nachstellen, wenn ein Gerät anders antwortet als erwartet; Debian liefert es für x64 und ARM. Die Bibliothek `pyghmi` wäre der andere Weg gewesen – ihr nachgestellter BMC kennt aber weder Sensoren noch Ereignisse, und ihr Verhalten an Supermicro-Platinen liess sich hier nicht prüfen. Die Anbindung steckt in einer Datei (`app/ipmi.py`) und lässt sich tauschen | 2026-12-12 |
 | 8 | Neben IPMI liest Maschinist einen BMC auch über **Redfish** (HTTPS), wählbar je Zugang. Anlass: Der BMC einer Platine der Baureihe X13 nimmt ein Konto über seine Web-Schnittstelle an, lehnt dasselbe Konto über IPMI aber ab. Redfish liefert dieselben Werte, dazu Prozessor, Arbeitsspeicher und ein Ereignisprotokoll mit lesbaren Texten. IPMI bleibt der Weg für ältere BMC ohne Redfish | 2026-12-12 |
 | 9 | Meldungen gehen zuerst über **E-Mail und Gotify** hinaus (Antwort auf die frühere Frage 5). Weitere Kanäle – ntfy, Telegram, Webhook – lassen sich später ergänzen; der Aufbau (Kanal, Ausgang mit erneutem Versuch) ist für alle derselbe | 2026-12-12 |
+| 10 | Die Textkonsole läuft über `ipmitool sol activate` an einem Pseudo-Terminal; im Browser zeichnet **xterm.js** (MIT, mitgeliefert unter `app/static/xterm/`, unverändert, mit Prüfsumme). Die Ausgabe geht als Ereignisstrom (Server-Sent Events) zum Browser, die Eingabe als gewöhnliche Anfrage zurück – ohne WebSocket, also ohne weitere Bibliothek und ohne besondere Einstellung an einem vorgeschalteten Proxy | 2026-12-13 |
+| 11 | Die grafische Konsole kommt in Stufen. **Stufe 1 (gebaut):** Neuere Supermicro-BMC geben über Redfish eine Adresse ihrer eigenen Konsole im Browser heraus, mit einem Schlüssel für genau eine Sitzung. Maschinist holt sie und schickt den Browser dorthin – ohne Anmeldung am BMC und ohne Umweg durch die Oberfläche des Herstellers. Das ist wenig Code, hängt an keiner Bildkodierung und zeigt zuerst, ob die Konsole des Herstellers im eigenen Browser taugt. Durchreichen durch Maschinist oder ein eigener Betrachter (noVNC) folgen nur, wenn Stufe 1 nicht genügt | 2026-12-13 |
+| 12 | Bei der grafischen Konsole **bleibt es bei Stufe 1** (Absprung in die Konsole des BMC). Sie öffnet sich am echten Gerät in einem neuen Fenster und lässt sich bedienen; der Hinweis des Herstellers zur Videoaufzeichnung wird hingenommen. Durchreichen und eigener Betrachter werden nicht gebaut | 2026-12-13 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -188,6 +191,34 @@ Browser. Damit man dort etwas sieht, muss der Server seine Ausgabe auf die serie
 Maschinist zeigt je Server, was dafür einzustellen ist. Die Textkonsole ist der sichere Weg: Sie ist Standard und
 zeigt bei Supermicro auch das BIOS.
 
+**Gebaut (E5, Entscheid 10).**
+
+- *Eine Sitzung je System*, mehr lässt auch der BMC nicht zu. Sie gehört niemandem allein: Alle mit dem Recht
+  «schreiben» am Modul IPMI sehen dieselbe Konsole und können tippen. Auch das Zusehen verlangt dieses Recht, weil
+  auf einer Konsole eine angemeldete Sitzung offen stehen kann.
+- *Die Sitzung läuft in Maschinist, nicht im Browser.* Wer die Seite schliesst und wieder öffnet, sieht die letzte
+  Ausgabe (bis 256 KiB) und ist wieder dabei. Sieht zehn Minuten niemand zu, trennt Maschinist die Konsole.
+- *Immer über IPMI*, auch wenn der BMC sonst über Redfish gelesen wird – Redfish kennt keine Textkonsole. Es gelten
+  Adresse, Benutzer und Passwort des Zugangs und der übliche Port 623. Ist am BMC «SMC RAKP» eingeschaltet,
+  versucht Maschinist es gar nicht erst (jeder Versuch wäre eine abgelehnte Anmeldung) – sieht aber beim Verbinden
+  über Redfish nach, ob es inzwischen ausgeschaltet ist.
+- *Vor dem Öffnen* fragt Maschinist den BMC, wie seine Konsole eingestellt ist (eingeschaltet, Geschwindigkeit,
+  verlangte Rolle). Scheitert die Anmeldung, nennt es die Ursache – mit genau einem Versuch.
+- *Fluchtzeichen.* ipmitool trennt bei «~.» am Zeilenanfang. Weil das in vi ein gewöhnlicher Griff ist, bekommt
+  ipmitool ein Steuerzeichen als Fluchtzeichen, das Maschinist aus der Eingabe nimmt.
+- *Ende.* Beim Trennen gibt Maschinist die Konsole am BMC selbst frei; ipmitool kann das beim Beenden nicht. Hält
+  der BMC die Konsole für belegt (etwa von seiner Weboberfläche her), gibt es «Fremde Sitzung trennen und verbinden».
+- *Protokoll.* Öffnen und Trennen stehen im Protokoll, mit Namen. Was getippt wird, steht nirgends.
+- *Anleitung* auf der Seite: was im BIOS und in Linux einzustellen ist, mit den Angaben, die der BMC selbst nennt;
+  dazu Knöpfe für Tasten, die der Browser für sich behält (Esc, Del, F2, F11, F12), in der Schreibweise für ein
+  BIOS mit Terminalart VT-UTF8.
+- *Absprung* zur Weboberfläche des BMC, auf der Seite des Servers und der Konsole.
+- *Eigenes Fenster und Grösse:* Die Konsole öffnet sich in einem neuen Fenster. Ihre Grösse folgt ab Werk dem
+  Fenster (nie kleiner als 80 × 24); feste Grössen bleiben wählbar. Weil eine serielle Konsole die Grösse nicht von
+  selbst erfährt, tippt ein Knopf sie der Shell als Befehl ein («stty rows … cols …»).
+
+Nicht gebaut: «Break» senden, Mitschnitt der Konsole in eine Datei, Wahl des Zeichensatzes.
+
 **Grafische Konsole** (Entscheid 5). Für Bild, Tastatur und Maus gibt es keinen einheitlichen Standard: IPMI
 kennt nur Text, und Redfish sagt bloss, dass eine grafische Konsole vorhanden ist. Jeder Hersteller geht seinen
 eigenen Weg. Maschinist baut darum je nach Platine einen von drei Wegen:
@@ -206,6 +237,24 @@ Im Browser zeichnet noVNC das Bild (freie Software unter MPL-2.0, als eigene Dat
 gibt es kleine Projekte, die Weg 1 nachgebaut haben; sie sind jung und je nur an einzelnen Platinen geprüft,
 taugen also als Vorlage für das Protokoll, nicht als fertiger Baustein. Das Einlegen einer ISO-Datei als
 virtuelles Laufwerk gehört nicht zur ersten Fassung (offene Frage 13).
+
+**Gebaut (E6, Stufe 1, Entscheid 11).** An den geprüften BMC (Baureihen X12 und X13) ist die Konsole des
+Herstellers eine Seite im Browser auf der Grundlage von noVNC; in ihrem Code sind Chrome und Firefox ausdrücklich
+vorgesehen. Der BMC nennt über Redfish (`Managers/…/Oem/Supermicro/IKVM`) eine Adresse dafür, die einen Schlüssel
+für genau eine Sitzung trägt.
+
+- *Ein Knopf* «Grafische Konsole» auf der Seite des Servers und der Textkonsole. Maschinist holt die Adresse beim
+  BMC und schickt den Browser in einem neuen Fenster dorthin. Geöffnet wird nur auf einen Knopfdruck hin, nie durch
+  den blossen Aufruf einer Adresse.
+- *Nur an den BMC selbst:* Maschinist nimmt als Ziel nur eine Stelle auf dem BMC an, nie eine fremde Adresse.
+- *Immer über Redfish*, auch wenn beim Zugang IPMI gewählt ist – dann mit demselben Benutzer am üblichen Port von
+  HTTPS; das Zertifikat wird wie beim Lesen beim ersten Mal gemerkt.
+- *Protokoll:* Wer die Konsole öffnet, steht im Protokoll; der Schlüssel nie.
+- *Grenzen:* Bild, Tastatur und Maus laufen zwischen Browser und BMC, nicht über Maschinist. Der Browser muss den
+  BMC also selbst erreichen und dessen Zertifikat annehmen, und Maschinist sieht nicht, wann die Sitzung endet.
+
+Nicht gebaut: Weg 1 (ältere Platinen mit Java-Konsole) – keine solche Platine ist im Bestand; das Durchreichen
+durch Maschinist; ein eigener Betrachter; das Einlegen einer ISO-Datei.
 
 Die grafische Konsole ist ein Eingriff wie die Textkonsole: Sie verlangt das Recht «schreiben», und jede Sitzung
 steht im Protokoll. Der Absprung in die Weboberfläche des BMC bleibt daneben bestehen.
@@ -337,8 +386,8 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E2 | BMC lesen über IPMI oder Redfish: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern; Verlauf; Kacheln auf dem Dashboard | gebaut (0.4.0); an Platinen der Baureihen X12 und X13 geprüft, Rest siehe Frage 14 |
 | E3 | BMC schalten und einstellen: ein, herunterfahren, aus, Reset, Startgerät, Lampe, Gehäusekontakt; Lüfter-Betriebsart, Verhalten nach Stromausfall, Ereignisprotokoll leeren; Netzwerk des BMC anzeigen – über IPMI und Redfish | gebaut (0.6.0). Am echten Gerät geprüft: Lampe und Startgerät; alles andere nur gegen nachgestellte BMC. Nicht gebaut: Netzwerk des BMC ändern, Grenzwerte der Sensoren (Frage 15) |
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen (Ping, Ports), Regeln auf den Zustand des BMC, Kanäle E-Mail und Gotify, Ruhezeit, Wartung, Wiederholung | gebaut (0.7.0). Geprüft gegen einen nachgestellten Mailserver und ein nachgestelltes Gotify; an echten Diensten siehe Frage 16. Nicht gebaut: «Wer überwacht den Maschinisten?» (Aufruf einer fremden Adresse) |
-| E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | offen |
-| E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | offen |
+| E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | gebaut (0.8.0). Geprüft gegen die Konsole des nachgestellten ipmitool und an drei echten Servern (Baureihen X12 und X13): Verbindung über den BMC und Anmeldung am Betriebssystem. Rest siehe Frage 17 |
+| E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | offen |
 | E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | offen |
 | E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
@@ -385,7 +434,9 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 10 | Wahl der Bibliotheken: vorgesehen sind `asyncssh` (SSH) und `pysnmp` (SNMP) – beide ohne eigenen Maschinencode. Zu prüfen am Anfang der jeweiligen Etappe. Für IPMI siehe Entscheid 7 | E7, E9 |
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
-| 13 | Grafische Konsole: Was geschieht heute beim Klick auf die Konsole in der Oberfläche von Supermicro – lädt der Browser eine Datei `launch.jnlp` (Java), oder öffnet sich ein Fenster im Browser? Das entscheidet zwischen Weg 1 und Weg 2. Geprüft werden kann die Etappe nur an den echten Platinen; in den Tests steht ein nachgestellter BMC mit aufgezeichnetem Datenstrom. Offen ausserdem: ISO-Datei als virtuelles Laufwerk einlegen (bei Supermicro teils nur mit Lizenz), und ob ein Zusatzgerät (Weg 3) in Frage kommt | E6 |
+| 13 | ~~Grafische Konsole: Java oder Fenster im Browser?~~ Beantwortet am Gerät: Die BMC der Baureihen X12 und X13 haben eine Konsole im Browser (Weg 2). Offen bleibt: ISO-Datei als virtuelles Laufwerk einlegen | E6 |
 | 14 | BMC an echten Geräten, Rest: die dritte Supermicro-Platine (ältere Baureihen antworten langsamer, nennen Grenzen und Zustände teils anders und haben oft kein Redfish); der Text zu einem ausgefallenen Netzteil ist auf beiden Wegen nur nachgestellt geprüft; Schaltbefehle, Lüfter-Betriebsart und das Leeren des Ereignisprotokolls sind an keinem echten Gerät geprüft. Geklärt ist, warum der BMC der X13-Platine Konten über IPMI ablehnte: Dort war die Supermicro-Einstellung «SMC RAKP» eingeschaltet – dann nimmt der BMC nur Supermicros eigene Programme an | E2, E3 |
 | 15 | Einstellungen des BMC, die bewusst fehlen: das Netzwerk des BMC ändern (wer sich vertippt, sperrt sich aus – Maschinist zeigt es nur an) und die Grenzwerte der Sensoren ändern (nützlich etwa für langsam drehende Lüfter, geht einheitlich nur über IPMI). Ob und wie das kommen soll, ist offen. Das Verhalten nach einem Stromausfall bieten die geprüften BMC über Redfish nicht an, nur über IPMI | E3 |
 | 16 | Meldungen an echten Diensten: Der Versand ist nur gegen nachgestellte Dienste geprüft. Am echten Mailserver und am echten Gotify-Server zeigt die Probe-Meldung des Kanals, ob Adresse, Anmeldung, Verschlüsselung und Schlüssel stimmen. Offen ist auch, ob Ping auf dem Rechner von Maschinist ohne besondere Rechte geht (unter Debian üblicherweise ja) | E4 |
+| 17 | Textkonsole an echten Geräten, Rest: Verbindung und Anmeldung am Betriebssystem gehen an drei Servern. Ungeprüft ist, ob Start und BIOS in der Konsole erscheinen, und die Knöpfe für Del, F2, F11 und F12: Sie senden die Schreibweise für die Terminalart VT-UTF8; ein BIOS mit anderer Einstellung versteht sie nicht | E5 |
+| 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |

@@ -11,7 +11,11 @@ sind erfunden. Stellschrauben über die Umgebung:
   FAKE_IPMI_VENDOR=<Name>        der BMC stammt von einem anderen Hersteller als Supermicro
   FAKE_IPMI_NOPOWER=1            das Netzteil misst die Stromaufnahme nicht
   FAKE_IPMI_LOG=<Datei>          schreibt jeden Aufruf (ohne Passwort) in diese Datei
-  FAKE_IPMI_STATE=<Datei>        merkt sich darin, was geschaltet wurde (Strom, Startgerät, Lampe)
+  FAKE_IPMI_STATE=<Datei>        merkt sich darin, was geschaltet wurde (Strom, Startgerät, Lampe, belegte Konsole)
+  FAKE_IPMI_SOL=off|busy         die Textkonsole ist am BMC ausgeschaltet oder von einer anderen Sitzung belegt
+
+Die Textkonsole («sol activate») ist eine kleine erfundene Anmeldung: Sie gibt zurück, was getippt wird, und kennt
+die Befehle «farbe» (bunte Ausgabe), «viel» (viele Zeilen) und «exit» (der BMC schliesst die Sitzung).
 """
 import json
 import os
@@ -117,6 +121,70 @@ def fail(text, code=1):
     sys.exit(code)
 
 
+SOL_INFO = """Set in progress                 : set-complete
+Enabled                         : {enabled}
+Force Encryption                : false
+Force Authentication            : false
+Privilege Level                 : OPERATOR
+Character Accumulate Level (ms) : 50
+Character Send Threshold        : 0
+Retry Count                     : 7
+Retry Interval (ms)             : 500
+Volatile Bit Rate (kbps)        : 115.2
+Non-Volatile Bit Rate (kbps)    : 115.2
+Payload Channel                 : 1 (0x01)
+Payload Port                    : 623
+"""
+
+
+def sol_console(escape):
+    """Die nachgestellte Konsole: liest roh von der Eingabe, wie ipmitool es tut, und antwortet wie eine Anmeldung."""
+    import termios
+    import tty
+
+    def out(text):
+        os.write(1, text.encode("utf-8"))
+
+    if os.isatty(0):
+        saved = termios.tcgetattr(0)
+        tty.setraw(0)
+    else:
+        saved = None
+    try:
+        out("[SOL Session operational.  Use ~? for help]\r\n")
+        out("\r\n\x1b[1;32mNachgestellter Server\x1b[0m \u2013 serielle Konsole (ttyS1, 115200)\r\n\r\nbeispiel login: ")
+        line = ""
+        while True:
+            data = os.read(0, 1024)
+            if not data:
+                return
+            for char in data.decode("utf-8", "replace"):
+                if escape and char == escape:
+                    out("[FLUCHTZEICHEN]")      # darf nie ankommen: Maschinist nimmt es aus der Eingabe
+                elif char in "\r\n":
+                    word, line = line.strip(), ""
+                    if word == "exit":
+                        out("\r\n[SOL session closed by BMC]\r\n")
+                        return
+                    if word == "farbe":
+                        out("\r\n\x1b[41;97m rot \x1b[42;30m gr\u00fcn \x1b[44;97m blau \x1b[0m \u250c\u2500\u2500\u2510")
+                    elif word == "viel":
+                        out("".join("\r\nZeile {:05d} {}".format(n, "x" * 60) for n in range(6000)))
+                    elif word:
+                        out("\r\n-sh: {}: nicht gefunden".format(word))
+                    out("\r\n$ ")
+                elif char == "\x7f":
+                    if line:
+                        line = line[:-1]
+                        out("\b \b")
+                else:
+                    line += char
+                    out(char)
+    finally:
+        if saved:
+            termios.tcsetattr(0, termios.TCSANOW, saved)
+
+
 def main():
     args = sys.argv[1:]
     if args == ["-V"]:
@@ -172,6 +240,20 @@ def main():
             with open(memory, "w", encoding="utf-8") as fh:
                 json.dump(state, fh)
 
+    if rest[:2] == ["sol", "info"]:
+        print(SOL_INFO.format(enabled="false" if os.environ.get("FAKE_IPMI_SOL") == "off" else "true"), end="")
+        return
+    if rest == ["sol", "deactivate"]:
+        if not state.get("sol"):
+            fail("Info: SOL payload already de-activated")
+        remember(sol=False)
+        return
+    if rest == ["sol", "activate"]:
+        if state.get("sol") or os.environ.get("FAKE_IPMI_SOL") == "busy":
+            fail("Info: SOL payload already active on another session")
+        remember(sol=True)                                   # bleibt belegt, bis «sol deactivate» kommt – wie beim echten BMC
+        sol_console(options.get("-e", ""))
+        return
     if rest[:2] == ["chassis", "power"] and len(rest) == 3:
         words = {"on": "Up/On", "off": "Down/Off", "soft": "Soft", "reset": "Reset", "cycle": "Cycle"}
         if rest[2] not in words:
