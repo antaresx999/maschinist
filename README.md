@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – und das Lesen einer Synology über SNMP (E9, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1) und das Überwachen und Schalten von Anwendungen (E11, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -194,6 +194,18 @@ und Lüftern, Platten, Speicherpools, Volumes, Auslastung. Beim System gibt es d
   Störung und geht an die Kanäle für Meldungen.
 - Ein Update des Betriebssystems wird nur gemeldet.
 - Ein ausgeschaltetes Gerät lässt sich über Wake-on-LAN wecken, wenn Maschinist im selben Netz steht.
+
+## Anwendungen
+
+Eine Anwendung ist ein Dienst auf einem System, eine Adresse, die antworten soll – oder beides. Maschinist prüft
+jede Minute, ob der Dienst bei systemd läuft und ob die Adresse richtig antwortet (Status, erwarteter Text,
+Antwortzeit, Gültigkeit des Zertifikats); stimmt etwas nicht, entsteht eine Störung mit Meldung.
+
+- **Schalten:** starten, stoppen, neu starten, neu laden – und die letzten Zeilen des Protokolls lesen.
+- **Der Server bestimmt, was geschaltet werden darf:** Sein Administrator trägt die Dienste in
+  `/etc/maschinist/dienste` ein, je Zeile einen. Was dort nicht steht, fasst das Programm auf dem Server nicht an.
+  Lesen geht ohne Freigabe.
+- **Rechte:** Anlegen dürfen nur Administratoren; schalten und das Protokoll lesen verlangt Schreibrecht am Modul.
 
 ## Störungen und Meldungen
 

@@ -11,8 +11,12 @@
 #                                  läuft, auch wenn die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
 #   sperren <Paket>                ein Paket von Updates ausnehmen (apt-mark hold)
 #   entsperren <Paket>             es wieder zulassen (apt-mark unhold)
-#   dienst <Name>.service          einen Dienst neu starten – nur, wenn er fehlgeschlagen ist. Einen laufenden Dienst
-#                                  startet dieses Programm nicht neu und hält es nicht an.
+#   dienst <Name>.service          einen Dienst neu starten – nur, wenn er fehlgeschlagen ist.
+#   app start|stop|restart|reload <Dienst>
+#                                  einen Dienst schalten – nur, wenn er in /etc/maschinist/dienste steht. Diese Liste
+#                                  führt der Administrator dieses Servers: je Zeile ein Dienst. Was dort nicht steht,
+#                                  schaltet dieses Programm nicht, was auch immer Maschinist verlangt.
+#   protokoll <Dienst> [<Zeilen>]  die letzten Zeilen des Protokolls (journal) eines Dienstes aus dieser Liste
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
 #   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
 #
@@ -27,13 +31,14 @@
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=4
+VERSION=5
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
 umask 077
 
 DIR=/var/lib/maschinist-pflegen
+LISTE=/etc/maschinist/dienste
 UNIT=maschinist-update
 SELF=/usr/local/sbin/maschinist-pflegen
 STUECK=65536        # so viel Ausgabe geht höchstens in einer Antwort hinaus
@@ -48,6 +53,19 @@ if [ "$(id -u)" != 0 ]; then
     exit 77
 fi
 
+dienstname() {
+    case "$1" in *.service) ;; *) return 1 ;; esac
+    case "$1" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) return 1 ;; esac
+    [ "${#1}" -le 200 ]
+}
+
+# Steht der Dienst in der Liste dieses Servers? Die Liste zählt nur, wenn sie root gehört und sonst niemand sie ändern kann.
+freigegeben() {
+    [ -f "$LISTE" ] || return 1
+    [ -z "$(find "$LISTE" -maxdepth 0 \( ! -user root -o -perm /022 \) 2>/dev/null)" ] || return 1
+    grep -qxF -- "$1" "$LISTE"
+}
+
 verb=${1:-}
 arg=${2:-}
 case "$#:$verb" in
@@ -57,10 +75,15 @@ case "$#:$verb" in
     2:sperren|2:entsperren)
         case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
         [ "${#arg}" -le 100 ] || deny ;;
-    2:dienst)
-        case "$arg" in *.service) ;; *) deny ;; esac
-        case "$arg" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) deny ;; esac
-        [ "${#arg}" -le 200 ] || deny ;;
+    2:dienst|2:protokoll)
+        dienstname "$arg" || deny ;;
+    3:protokoll)
+        dienstname "$arg" || deny
+        case "$3" in ''|*[!0-9]*) deny ;; esac
+        [ "${#3}" -le 4 ] || deny ;;
+    3:app)
+        case "$arg" in start|stop|restart|reload) ;; *) deny ;; esac
+        dienstname "$3" || deny ;;
     2:stand)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny ;;
@@ -69,6 +92,32 @@ case "$#:$verb" in
         case "$3" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
     *) deny ;;
 esac
+
+if [ "$verb" = app ] || [ "$verb" = protokoll ]; then
+    unit=$arg
+    [ "$verb" = app ] && unit=$3
+    if ! freigegeben "$unit"; then
+        echo "maschinist-pflegen: Der Dienst $unit ist auf diesem Server nicht freigegeben (steht nicht in $LISTE)." >&2
+        exit 67
+    fi
+    if [ "$verb" = app ]; then
+        out=$(systemctl "$arg" "$unit" 2>&1)
+        echo "rueckgabe=$?"
+        echo "zustand=$(systemctl is-active "$unit" 2>/dev/null)"
+        echo "[ausgabe]"
+        printf '%s\n' "$out"
+        echo "[ende]"
+        exit 0
+    fi
+    zeilen=${3:-100}
+    [ "$zeilen" -le 500 ] || zeilen=500
+    [ "$zeilen" -ge 1 ] || zeilen=1
+    echo "rueckgabe=0"
+    echo "[ausgabe]"
+    journalctl -u "$unit" -n "$zeilen" --no-pager -o short-iso 2>&1
+    echo "[ende]"
+    exit 0
+fi
 
 if [ "$verb" = dienst ]; then
     if ! systemctl is-failed --quiet "$arg"; then

@@ -1,6 +1,7 @@
 """Systeme, Gruppen und Zugänge verwalten (nur Administratoren)."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import audit, bmc, console, db, hosts, nas, notify, ssh, systems, updates
 from .security import require_csrf
@@ -156,11 +157,11 @@ async def edit(request: Request, system_id: int):
     action, kind, ip = form.get("action"), str(form.get("kind", "")), client_ip(request)
     here = "{}/{}".format(HERE, system_id)
     if action in ("ssh_scan", "ssh_trust", "ssh_test"):
-        return _ssh_step(request, admin, system_id, action, str(form.get("fingerprint", "")), ip)
+        return await run_in_threadpool(_ssh_step, request, admin, system_id, action, str(form.get("fingerprint", "")), ip)
     if action == "snmp_test":                           # «Verbindung prüfen»: ohne offene Verbindung zur Datenbank
         with db.get() as conn:
             _load(conn, system_id)
-        answered = nas.poll(system_id, force=True)
+        answered = await run_in_threadpool(nas.poll, system_id, True)
         with db.get() as conn:
             state = nas.state(conn, system_id)
         if answered:

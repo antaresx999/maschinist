@@ -58,7 +58,8 @@ def test_administrator_sieht_alle_module(admin):
 def test_rechte_je_modul(admin, make_user):
     c = make_user("lea", {"ipmi": 1, "systeme": 2})
     reader = make_user("leser", {"anwendungen": 1})
-    assert "Dein Recht: Lesen" in reader.get("/anwendungen").text
+    page = reader.get("/anwendungen").text
+    assert "Noch keine Anwendung" in page and "Neue Anwendung" not in page        # lesen ja, anlegen nein
     html = c.get("/").text
     assert 'href="/ipmi"' in html and 'href="/systeme"' in html
     for m in modules.MODULES:
@@ -215,10 +216,10 @@ def test_schutz_kopfzeilen(anon):
 
 
 def test_modul_zeigt_was_geplant_ist(admin):
-    """Solange ein Modul nicht gebaut ist, nennt seine Seite die Etappe und den Plan."""
-    page = admin.get("/anwendungen").text
-    assert "In Vorbereitung" in page and "Etappe E11" in page and "Vorlagen speichern, anwenden" in page
-    assert "In Vorbereitung" not in admin.get("/ipmi").text and "In Vorbereitung" not in admin.get("/systeme").text
+    """Solange ein Modul nicht gebaut ist, nennt seine Seite die Etappe und den Plan. Seit E11 sind alle drei gebaut."""
+    assert all(m.get("built") for m in modules.MODULES)
+    for path in ("/ipmi", "/systeme", "/anwendungen"):
+        assert "In Vorbereitung" not in admin.get(path).text
     # Die Etappen stimmen mit dem Konzept überein
     konzept = (Path(__file__).parent.parent / "docs" / "konzept.md").read_text(encoding="utf-8")
     for stage, word in [("E2", "BMC lesen"), ("E7", "Linux lesen"), ("E11", "Anwendungen")]:

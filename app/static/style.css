@@ -282,3 +282,4 @@ ul.codes { list-style: none; padding: 0; margin: 1rem 0; display: grid; grid-tem
 fieldset.plain { border: 0; padding: 0; margin: .8rem 0 0; min-width: 0; }
 fieldset.plain > legend { font-weight: 600; font-size: .92rem; padding: 0; margin-bottom: .3rem; }
 fieldset.plain .hint { margin: .25rem 0 .7rem; }
+.kv b.wrap { word-break: break-all; }

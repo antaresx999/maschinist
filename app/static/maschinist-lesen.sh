@@ -10,12 +10,16 @@
 #   updates   ausstehende Updates nach den Paketlisten, die der Server schon hat (lädt nichts neu), und welche davon
 #             apt zurückhielte, weil dafür andere Pakete entfernt oder ersetzt werden müssten (nur durchgerechnet);
 #             dazu die gesperrten Pakete (apt-mark hold) und die, die niemand mehr braucht (nur durchgerechnet)
+#   dienste <Dienst> [<Dienst> …]   Zustand der genannten Dienste (höchstens 20), wie systemd ihn nennt, und ob der
+#             Server den Dienst für Maschinist freigegeben hat
 #
 # Aufträge, die etwas ändern – nur, wenn der Server sie eigens freigibt (sudo-Regel für maschinist-pflegen):
 #   listen                         Paketlisten neu laden
 #   einspielen alles|sicherheit|voll|aufraeumen   Updates einspielen und aufräumen, als eigener Lauf auf dem Server
 #   sperren <Paket>, entsperren <Paket>   ein Paket von Updates ausnehmen (apt-mark hold) oder wieder zulassen
 #   dienst <Name>.service          einen fehlgeschlagenen Dienst neu starten
+#   app start|stop|restart|reload <Dienst>   einen Dienst schalten – nur Dienste, die in /etc/maschinist/dienste stehen
+#   protokoll <Dienst> [<Zeilen>]  die letzten Zeilen seines Protokolls (journal) – nur für dieselben Dienste
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -24,15 +28,24 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=6
+VERSION=7
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
 PFLEGEN=/usr/local/sbin/maschinist-pflegen
 
+LISTE=/etc/maschinist/dienste        # die Dienste, die der Administrator dieses Servers für Maschinist freigibt: je Zeile einer
+
 deny() {
     echo "maschinist-lesen: Dieser Auftrag ist nicht erlaubt." >&2
     exit 64
+}
+
+# Der Name eines Dienstes: Buchstaben, Ziffern und @ _ . : - (beginnt nicht damit), endet auf .service
+dienstname() {
+    case "$1" in *.service) ;; *) return 1 ;; esac
+    case "$1" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) return 1 ;; esac
+    [ "${#1}" -le 200 ]
 }
 
 # Was ssh verlangt, gilt – in Wörter geteilt, ohne dass die Shell darin etwas auflöst.
@@ -53,9 +66,26 @@ case "$#:$verb:$arg" in
         case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
         [ "${#arg}" -le 100 ] || deny
         pflegen=1 ;;
-    2:dienst:*.service)                 # der Name eines Dienstes: Buchstaben, Ziffern und @ _ . : - (beginnt nicht damit)
-        case "$arg" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) deny ;; esac
-        [ "${#arg}" -le 200 ] || deny
+    2:dienst:*)
+        dienstname "$arg" || deny
+        pflegen=1 ;;
+    *:dienste:*)                        # ein bis zwanzig Dienste; gelesen wird nur
+        [ "$#" -ge 2 ] && [ "$#" -le 21 ] || deny
+        erstes=1
+        for wort in "$@"; do
+            if [ -n "$erstes" ]; then erstes=; continue; fi
+            dienstname "$wort" || deny
+        done ;;
+    3:app:start|3:app:stop|3:app:restart|3:app:reload)
+        dienstname "$3" || deny
+        pflegen=1 ;;
+    2:protokoll:*)
+        dienstname "$arg" || deny
+        pflegen=1 ;;
+    3:protokoll:*)
+        dienstname "$arg" || deny
+        case "$3" in ''|*[!0-9]*) deny ;; esac
+        [ "${#3}" -le 4 ] || deny
         pflegen=1 ;;
     2:stand:*)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
@@ -131,6 +161,17 @@ if [ "$verb" = "lesen" ]; then
     if command -v systemctl >/dev/null 2>&1; then
         systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk 'NF { print $1 }' | head -n 50
     fi
+fi
+
+if [ "$verb" = "dienste" ]; then
+    shift
+    for unit in "$@"; do
+        echo "[dienst $unit]"
+        if [ -r "$LISTE" ] && grep -qxF -- "$unit" "$LISTE"; then echo "frei=1"; else echo "frei=0"; fi
+        systemctl show "$unit" --timestamp=unix \
+            -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestamp,UnitFileState,Description 2>/dev/null ||
+            systemctl show "$unit" -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,UnitFileState,Description 2>/dev/null
+    done
 fi
 
 if [ "$verb" = "updates" ]; then

@@ -357,10 +357,35 @@ CREATE TABLE auto_actions (
 CREATE INDEX idx_auto_actions ON auto_actions(system_id, kind, key, at);
 """
 
+V13 = """
+-- Anwendungen: Eine Anwendung läuft auf einem System. unit: ihr Dienst bei systemd (leer: keiner); url: die Adresse,
+-- unter der sie antworten soll (leer: keine Prüfung), mit erwartetem Text und der Frage, ob das Zertifikat geprüft wird.
+-- app_state: der letzte Stand – unit und http als JSON.
+CREATE TABLE apps (
+    id          INTEGER PRIMARY KEY,
+    system_id   INTEGER NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    unit        TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    expect_text TEXT NOT NULL DEFAULT '',
+    verify      INTEGER NOT NULL DEFAULT 1,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX idx_apps_system ON apps(system_id);
+CREATE TABLE app_state (
+    app_id     INTEGER PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    unit       TEXT NOT NULL DEFAULT '{}',
+    unit_error TEXT NOT NULL DEFAULT '',
+    http       TEXT NOT NULL DEFAULT '{}'
+);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]
 
 
 def connect():

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import audit, hosts, i18n, ipmi, metrics, modules, nas, notify, plans, snmp, ssh, systems, tasks, updates, watch
+from app import apps, audit, hosts, i18n, ipmi, metrics, modules, nas, notify, plans, snmp, ssh, systems, tasks, updates, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -31,7 +31,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan|nas|heal)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan|nas|heal|app)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
@@ -48,6 +48,9 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"nas.cause_" + c for c, _ in snmp.CAUSES} | {"nas.metric_" + m for m in ("temp", "load", "cpu", "mem", "vol", "disk")}
     used |= {"nas.disk_{}".format(n) for n in range(1, 6)} | {"nas.health_{}".format(n) for n in range(1, 5)}
     used |= {"nas.raid_{}".format(n) for n in nas.RAID_NAMED} | {"nas.reason_" + r for r in ("system", "power", "fan", "cpu_fan", "pool", "disk", "volume")} | {"nas.kind_pool", "nas.kind_volume"}
+    used |= {"app.level_" + k for k in ("ok", "warning", "critical", "pending", "unknown")} | {"app.metric_ms", "app.metric_mem"}
+    used |= {"app.act_" + a for a in apps.ACTIONS} | {"app.act_text_" + a for a in apps.ACTIONS} | {"app.done_" + a for a in apps.ACTIONS}
+    used |= {"app.cause_" + c for c in ("unlisted", "locked", "noaccess")}
     used |= {"plan.mode_" + m for m in plans.MODES} | {"plan.notify_" + n for n in plans.NOTIFY} | {"plan.day_{}".format(d) for d in range(7)}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
@@ -93,7 +96,7 @@ def test_sprache_gehoert_zum_konto(admin, make_user):
     html = c.get("/").text
     assert "Ciao Giulia" in html and "Sistemi" in html and "Applicazioni" in html
     assert "Ancora nessun sistema con accesso via SSH" in c.get("/systeme").text
-    assert "Salvare, applicare, esportare e importare modelli" in c.get("/anwendungen").text      # auch Listen
+    assert "Ancora nessuna applicazione" in c.get("/anwendungen").text
     other_user = make_user("carlo", {"ipmi": 1}, lang="it")
     assert "Questo modulo non è abilitato" in other_user.get("/anwendungen").text                 # auch Fehlermeldungen
     # Wahl in der Fusszeile gilt fürs Konto – auch auf einem anderen Gerät

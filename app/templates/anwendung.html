@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.name }} · {{ t('mod.anwendungen.name') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ entry.name }} <span class="tag level-{{ 'pending' if entry.level == 'unknown' else entry.level }}">{{ t('app.level_' ~ entry.level) }}</span></h1>
+    <p class="muted">{{ entry.system_name }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
+  </div>
+  <div class="actions wrap">
+    <form method="post" action="/anwendungen/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
+    {% if is_admin %}<a class="btn" href="/anwendungen/{{ entry.id }}/bearbeiten">{{ t('app.edit') }}</a>{% endif %}
+  </div>
+</div>
+{% if entry.level == 'pending' %}<p class="notice">{{ t('ipmi.pending_text') }}</p>{% endif %}
+{% if entry.unit and entry.unit_error %}<p class="notice warn">{{ t('app.unit_unread') }} {{ entry.unit_error }}</p>{% endif %}
+{% if entry.unit and not entry.has_ssh %}<p class="notice warn">{{ t('app.cause_noaccess') }}</p>{% endif %}
+{% if entry.note %}<p class="muted">{{ entry.note }}</p>{% endif %}
+
+<div class="cards">
+  {% if entry.unit %}
+  <div class="card">
+    <h2>{{ t('app.unit') }}</h2>
+    <div class="kv">
+      <span>{{ t('app.unit_name') }}</span><b class="mono">{{ entry.unit }}</b>
+      {% if state %}
+      <span>{{ t('nas.state') }}</span><b class="{{ 'neg' if not entry.running }}">{{ state.active or '–' }}{% if state.sub %} <span class="sub">{{ state.sub }}</span>{% endif %}</b>
+      {% if state.load == 'not-found' %}<span></span><b class="neg">{{ t('app.unit_missing') }}</b>{% endif %}
+      {% if up and entry.running %}<span>{{ t('host.uptime') }}</span><b>{{ t('host.uptime_value', days=up[0], hours=up[1], minutes=up[2]) }}</b>{% endif %}
+      {% if state.memory is not none %}<span>{{ t('host.metric_mem') }}</span><b>{{ size(state.memory) }}</b>{% endif %}
+      {% if state.cpu_seconds is not none %}<span>{{ t('app.cpu_time') }}</span><b>{{ state.cpu_seconds }} s</b>{% endif %}
+      {% if state.restarts is not none %}<span>{{ t('app.restarts') }}</span><b>{{ state.restarts }}</b>{% endif %}
+      {% if state.enabled %}<span>{{ t('app.enabled') }}</span><b>{{ state.enabled }}</b>{% endif %}
+      <span>{{ t('app.released') }}</span><b>{{ t('host.yes') if entry.released else t('host.no') }}</b>
+      {% else %}<span>{{ t('nas.state') }}</span><b>–</b>{% endif %}
+    </div>
+    {% if can_write and state %}
+    {% if entry.released and can_apps %}
+    <div class="actions left wrap">
+      {% if not entry.running %}<form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="start"><button class="btn primary">{{ t('app.act_start') }}</button></form>{% endif %}
+      {% if entry.running %}<a class="btn" href="/anwendungen/{{ entry.id }}/eingriff?art=restart">{{ t('app.act_restart') }}</a>
+      <form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="reload"><button class="btn">{{ t('app.act_reload') }}</button></form>
+      <a class="btn danger" href="/anwendungen/{{ entry.id }}/eingriff?art=stop">{{ t('app.act_stop') }}</a>{% endif %}
+    </div>
+    {% elif not can_apps %}<p class="hint">{{ t('app.old') }}</p>
+    {% else %}<p class="hint">{{ t('app.not_released') }}</p>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if entry.url %}
+  <div class="card">
+    <h2>{{ t('app.address') }}</h2>
+    <div class="kv">
+      <span>{{ t('app.url') }}</span><b class="mono wrap">{{ entry.url }}</b>
+      {% if http %}
+      <span>{{ t('app.answer') }}</span><b class="{{ 'neg' if not http.ok }}">{% if http.status %}HTTP {{ http.status }}{% else %}{{ t('app.no_answer') }}{% endif %}</b>
+      {% if http.ms is not none %}<span>{{ t('app.time') }}</span><b>{{ http.ms }} ms</b>{% endif %}
+      {% if entry.expect_text %}<span>{{ t('app.expect_text') }}</span><b>«{{ entry.expect_text }}» {{ t('app.text_missing') if http.error == 'text' else t('app.text_found') if http.ok else '' }}</b>{% endif %}
+      {% if http.cert_days is not none %}<span>{{ t('app.cert') }}</span><b class="{{ 'neg' if http.cert_days < CERT_WARN }}">{{ t('app.cert_days', n=http.cert_days) }}</b>{% endif %}
+      {% else %}<span>{{ t('app.answer') }}</span><b>–</b>{% endif %}
+    </div>
+    {% if http and not http.ok and http.error not in ('status', 'text') %}<p class="warn">{{ http.error }}</p>{% endif %}
+    {% if not entry.verify %}<p class="hint">{{ t('app.unverified') }}</p>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if is_admin and entry.unit and state and not entry.released %}
+<div class="card steps">
+  <h2>{{ t('app.release_title') }}</h2>
+  <p>{{ t('app.release_text') }}</p>
+  <pre class="log wrap">install -d -m 755 /etc/maschinist
+echo '{{ entry.unit }}' &gt;&gt; /etc/maschinist/dienste
+chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pre>
+  <p class="hint">{{ t('app.release_hint') }}</p>
+</div>
+{% endif %}
+
+{% if known %}
+<div class="card">
+  <div class="card-head">
+    <h2>{{ t('ipmi.history') }}</h2>
+    <form class="chart-tools" method="get" action="/anwendungen/{{ entry.id }}">
+      <select name="wert" aria-label="{{ t('host.value') }}">
+        {% for name in known %}<option value="{{ name }}"{{ ' selected' if name == metric }}>{{ t('app.metric_' ~ name) }}</option>{% endfor %}
+      </select>
+      <select name="zeit" aria-label="{{ t('ipmi.range') }}">
+        {% for r in ranges %}<option value="{{ r }}"{{ ' selected' if r == span }}>{{ t('ipmi.range_' ~ r) }}</option>{% endfor %}
+      </select>
+      <button class="btn sm">{{ t('ipmi.show') }}</button>
+    </form>
+  </div>
+  {% if chart %}{{ chart }}<p class="hint">{{ t('app.metric_' ~ metric) }} · {{ t('ipmi.points', n=n_points) }}</p>
+  {% else %}<p class="muted">{{ t('ipmi.history_none') }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if entry.unit and can_write %}
+<div class="card" id="protokoll">
+  <h2>{{ t('app.log') }}</h2>
+  {% if lines is not none %}
+  {% if lines %}<pre class="log mono">{{ lines }}</pre>{% else %}<p class="muted">{{ t('app.log_empty') }}</p>{% endif %}
+  {% elif log_error %}<p class="warn">{{ log_error }}</p>
+  {% else %}<p class="muted">{{ t('app.log_text') }}</p>{% endif %}
+  <div class="actions left"><a class="btn" href="/anwendungen/{{ entry.id }}?protokoll=1#protokoll">{{ t('app.log_read') if lines is none else t('app.log_again') }}</a></div>
+</div>
+{% endif %}
+{% endblock %}

@@ -89,7 +89,9 @@ jobs:
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
           for bad in "einspielen rm" "einspielen voll alles" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id' \
                      "sperren" "sperren -y" "sperren Nano" "sperren nano less" 'sperren nano;id' "entsperren ../nano" "aufraeumen" \
-                     "dienst" "dienst ssh" "dienst ssh.timer" "dienst -x.service" 'dienst ssh;id.service' "dienst ../ssh.service"; do
+                     "dienst" "dienst ssh" "dienst ssh.timer" "dienst -x.service" 'dienst ssh;id.service' "dienst ../ssh.service" \
+                     "dienste" "dienste ssh" 'dienste ssh.service ;id' "app kill ssh.service" "app restart" "app restart -x.service" \
+                     "app restart ssh.service cron.service" "protokoll ssh" "protokoll ssh.service 99999" "protokoll ssh.service x"; do
             if ask "$bad"; then echo "angenommen: $bad"; exit 1; fi
           done
           # auch das Programm mit Root-Rechten prüft selbst
@@ -125,6 +127,38 @@ jobs:
           if ask "dienst maschinist-probe.service"; then echo "ein laufender Dienst wurde neu gestartet"; exit 1; fi
           if ask "dienst ssh.service"; then echo "ein laufender Dienst wurde neu gestartet"; exit 1; fi
           sudo systemctl stop maschinist-probe.service
+      - name: Dienst einer Anwendung lesen, freigeben, schalten
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          code() { set +e; ask "$1" > /dev/null 2>&1; echo $?; set -e; }
+          # lesen geht ohne Freigabe – auch mehrere Dienste in einem Aufruf
+          ask "dienste maschinist-probe.service ssh.service" | tee dienste.txt
+          grep -qx '\[dienst maschinist-probe.service\]' dienste.txt
+          grep -qx '\[dienst ssh.service\]' dienste.txt
+          test "$(grep -cx 'frei=0' dienste.txt)" = 2
+          # schalten und Protokoll lesen nicht: Der Dienst steht in keiner Liste
+          test "$(code 'app start maschinist-probe.service')" = 67
+          test "$(code 'protokoll maschinist-probe.service')" = 67
+          # der Administrator des Servers gibt den einen Dienst frei
+          sudo install -d -m 755 /etc/maschinist
+          echo 'maschinist-probe.service' | sudo tee -a /etc/maschinist/dienste > /dev/null
+          sudo chown root:root /etc/maschinist/dienste && sudo chmod 644 /etc/maschinist/dienste
+          ask "dienste maschinist-probe.service" | grep -qx 'frei=1'
+          ask "app start maschinist-probe.service" | tee app1.txt
+          grep -qx 'rueckgabe=0' app1.txt && grep -qx 'zustand=active' app1.txt
+          ask "dienste maschinist-probe.service" | tee dienste2.txt
+          grep -qx 'ActiveState=active' dienste2.txt
+          ask "app restart maschinist-probe.service" | grep -qx 'zustand=active'
+          ask "protokoll maschinist-probe.service 20" | tee protokoll.txt
+          grep -q 'maschinist-probe' protokoll.txt
+          ask "app stop maschinist-probe.service" | grep -qx 'zustand=inactive'
+          # was nicht in der Liste steht, bleibt tabu
+          test "$(code 'app stop ssh.service')" = 67
+          test "$(code 'protokoll ssh.service')" = 67
+          # eine Liste, die andere ändern könnten, zählt nicht
+          sudo chmod 666 /etc/maschinist/dienste
+          test "$(code 'app start maschinist-probe.service')" = 67
+          sudo chmod 644 /etc/maschinist/dienste
       - name: Paketlisten neu laden
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -239,6 +273,14 @@ jobs:
           assert after["unused"] == [] and isinstance(found["unused"], list) and isinstance(found["held"], list), after["unused"]
           assert updates.parse_reply(open("sperre.txt", encoding="utf-8").read(), "sperren")[0] == {"rueckgabe": "0"}
           assert updates.parse_reply(open("dienst2.txt", encoding="utf-8").read(), "dienst")[0] == {"rueckgabe": "0", "zustand": "active"}
+          from app import apps
+          units = apps.parse_units(open("dienste2.txt", encoding="utf-8").read())["maschinist-probe.service"]
+          assert units["frei"] and units["active"] == "active" and units["load"] == "loaded" and isinstance(units["since"], int), units
+          first = apps.parse_units(open("dienste.txt", encoding="utf-8").read())
+          assert list(first) == ["maschinist-probe.service", "ssh.service"] and not first["ssh.service"]["frei"], first
+          assert updates.parse_reply(open("app1.txt", encoding="utf-8").read(), "app")[0] == {"rueckgabe": "0", "zustand": "active"}
+          assert "maschinist-probe" in updates.parse_reply(open("protokoll.txt", encoding="utf-8", errors="replace").read(), "protokoll")[1]
+          print("Dienst der Anwendung:", units)
           assert updates.parse_reply(open("dienst1.txt", encoding="utf-8").read(), "dienst")[0]["zustand"] == "failed"
           assert "== Aufräumen" in updates.parse_reply(open("putzen.txt", encoding="utf-8", errors="replace").read(), "stand")[1]
           print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",

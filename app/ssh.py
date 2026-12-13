@@ -34,8 +34,13 @@ PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:-]{0,99}")         # der Name eines Pak
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service")     # der Name eines Dienstes von systemd
 VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None,
          "einspielen": re.compile(r"alles|sicherheit|voll|aufraeumen"), "stand": re.compile(r"[0-9]{1,12}"),
-         "sperren": PACKAGE, "entsperren": PACKAGE, "dienst": UNIT}
+         "sperren": PACKAGE, "entsperren": PACKAGE, "dienst": UNIT,
+         # Anwendungen: Zustand von bis zu zwanzig Diensten lesen; einen freigegebenen Dienst schalten; sein Protokoll lesen
+         "dienste": re.compile(r"{0}( {0}){{0,19}}".format(UNIT.pattern)),
+         "app": re.compile(r"(start|stop|restart|reload) " + UNIT.pattern),
+         "protokoll": re.compile(UNIT.pattern + r"( [0-9]{1,3})?")}
 LOCKED, BUSY = 65, 75           # Rückgaben des Programms auf dem Server: nicht freigegeben; es läuft gerade ein Update
+UNLISTED = 67                   # der Dienst steht auf dem Server nicht in der Liste der freigegebenen Dienste
 PREFERRED = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "ssh-rsa")
 KEY_LINE = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512)) ([A-Za-z0-9+/]{40,}={0,2})")
 
@@ -211,7 +216,7 @@ def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False):
         elif out.returncode == LOCKED or "sudo:" in stderr:
             cause = "locked"
         else:
-            cause = "busy" if out.returncode == BUSY else "script"
+            cause = "busy" if out.returncode == BUSY else "unlisted" if out.returncode == UNLISTED else "script"
         raise SshError(said, cause, out.returncode)
     return stdout
 

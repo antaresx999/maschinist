@@ -1,6 +1,7 @@
 """Störungen (für alle mit Recht am jeweiligen Modul) und Meldungen: Kanäle, Regeln, Ruhezeit (nur Administratoren)."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import audit, db, modules, notify, reach, watch
 from .security import require_csrf
@@ -82,7 +83,7 @@ async def notify_change(request: Request):
         flash(request, exc.key, "error", **exc.kw)
         return back(HERE + {"limits": "#schwellen", "heartbeat": "#lebenszeichen"}.get(action, ""))
     if action == "heartbeat_test":
-        went = watch.beat(force=True)
+        went = await run_in_threadpool(watch.beat, True)
         with db.get() as conn:
             found = watch.heartbeat(conn)
         if went:
@@ -163,7 +164,7 @@ async def channel_change(request: Request, channel_id: int):
             flash(request, "ntf.channel_deleted", name=row["name"])
             return back()
     if action == "test":        # gesendet wird ohne offene Verbindung zur Datenbank
-        error = notify.test(channel_id, lang_of(request))
+        error = await run_in_threadpool(notify.test, channel_id, lang_of(request))
         with db.get() as conn:
             audit.record(conn, "channel_test", who=admin, detail=row["name"] + (": " + error if error else ""), ok=not error,
                          ip=client_ip(request))

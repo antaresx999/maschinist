@@ -23,8 +23,11 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_FLAKY=1     jede zweite Nachfrage nach dem Stand scheitert (der SSH-Dienst wird gerade erneuert)
   FAKE_SSH_KEPT=1      ein Paket hält apt zurück: «alles» lässt es liegen, erst «voll» spielt es ein
   FAKE_SSH_PFLEGEN=<n> auf dem Server liegt noch diese ältere Fassung von «maschinist-pflegen»: 1 kennt «voll» nicht,
-                       2 räumt nicht auf und sperrt keine Pakete, 3 startet keine Dienste neu
+                       2 räumt nicht auf und sperrt keine Pakete, 3 startet keine Dienste neu, 4 schaltet keine
+                       Dienste von Anwendungen
   FAKE_SSH_STUBBORN=1  der fehlgeschlagene Dienst fällt beim Neustart gleich wieder um
+  FAKE_SSH_UNLISTED=1  der Server hat keinen Dienst zum Schalten freigegeben (sonst: «muster-app.service»)
+  FAKE_SSH_APPFAIL=1   der Dienst der Anwendung kommt beim Starten nicht hoch
   FAKE_SSH_LOG=<Datei> schreibt jeden Aufruf in diese Datei
 """
 import base64
@@ -43,7 +46,7 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 6 lesen
+READ = """maschinist-lesen 7 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
@@ -75,7 +78,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 6 updates
+UPDATES = """maschinist-lesen 7 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -89,6 +92,7 @@ neues-paket/stable 1.0-1 all
 [unused]
 [ende]
 """
+APP_UNIT = "muster-app.service"     # der Dienst der Muster-Anwendung auf dem nachgestellten Server
 KEPT = "muster-werkzeug"        # das Paket, das apt zurückhält, wenn FAKE_SSH_KEPT gesetzt ist
 UNUSED = ("linux-image-muster-alt", "libmuster2")     # was niemand mehr braucht, wenn FAKE_SSH_UNUSED gesetzt ist
 DEFAULT = "192.0.2.21"          # die Adresse, unter der die Tests ihren einen Server anlegen
@@ -200,13 +204,19 @@ def main():
         fail("{}@{}: Permission denied (publickey).".format(options.get("-l"), address))
     if os.environ.get("FAKE_SSH_NOSCRIPT"):
         fail("sh: 1: {}: not found".format(verb), 127)
-    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 4)        # die Fassung von «maschinist-pflegen» auf dem Server
+    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 5)        # die Fassung von «maschinist-pflegen» auf dem Server
     allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit", "voll", "aufraeumen"),
-               "stand": "zahl", "sperren": "paket", "entsperren": "paket", "dienst": "dienst"}
+               "stand": "zahl", "sperren": "paket", "entsperren": "paket", "dienst": "dienst", "dienste": "dienste", "app": "app",
+               "protokoll": "protokoll"}
+    unit = r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service"
     want = allowed.get(verb, False)
     if want is False or (want is None) != (arg is None) or (want == "zahl" and not arg.isdigit()) or (isinstance(want, tuple) and arg not in want) \
             or (want == "paket" and (not set(arg) <= PACKAGE_CHARS or not arg[:1].isalnum() or len(arg) > 100)) \
-            or (want == "dienst" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service", arg)):
+            or (want == "dienst" and not re.fullmatch(unit, arg)) \
+            or (want == "dienste" and not re.fullmatch(r"{0}( {0}){{0,19}}".format(unit), arg)) \
+            or (want == "app" and not re.fullmatch(r"(start|stop|restart|reload) " + unit, arg)) \
+            or (want == "protokoll" and not re.fullmatch(unit + r"( [0-9]{1,4})?", arg)) \
+            or (os.environ.get("FAKE_SSH_OLD") and verb in ("dienste", "app", "protokoll")):
         fail("maschinist-lesen: Dieser Auftrag ist nicht erlaubt.", 64)
     # was der nachgestellte Server sich merkt: seinen Update-Lauf und ob er seither neu gestartet wurde
     memory = os.environ.get("FAKE_SSH_STATE")
@@ -228,12 +238,57 @@ def main():
     shown = min(len(log_bytes), state.get("asked", 0) * STEP) if state.get("run") else 0
     running = bool(state.get("run")) and shown < len(log_bytes)
     finished = bool(state.get("run")) and not running
-    if verb in ("listen", "neustart", "einspielen", "stand", "sperren", "entsperren", "dienst"):
+    released = [] if os.environ.get("FAKE_SSH_UNLISTED") else [APP_UNIT]
+    stopped = state.get("stopped", [])
+    if verb == "dienste":
+        out = ["maschinist-lesen 7 dienste"]
+        for name in arg.split(" "):
+            out.append("[dienst {}]".format(name))
+            out.append("frei={}".format(1 if name in released else 0))
+            if name == APP_UNIT:
+                up = name not in stopped
+                out += ["LoadState=loaded", "ActiveState={}".format("active" if up else state.get("app_state", "inactive")),
+                        "SubState={}".format("running" if up else "dead"), "Result=success", "MainPID={}".format(4711 if up else 0),
+                        "MemoryCurrent={}".format(209715200 if up else "[not set]"), "CPUUsageNSec=73000000000", "NRestarts=2",
+                        "ActiveEnterTimestamp=@1797000000", "UnitFileState=enabled", "Description=Muster-Anwendung"]
+            else:
+                out += ["LoadState=not-found", "ActiveState=inactive", "SubState=dead", "Result=success", "MainPID=0",
+                        "MemoryCurrent=[not set]", "CPUUsageNSec=[not set]", "NRestarts=0", "ActiveEnterTimestamp=", "UnitFileState=", "Description=" + name]
+        sys.stdout.write("\n".join(out) + "\n[ende]\n")
+        return
+    if verb in ("listen", "neustart", "einspielen", "stand", "sperren", "entsperren", "dienst", "app", "protokoll"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        head = "maschinist-lesen 6 {}\n".format(verb)
+        head = "maschinist-lesen 7 {}\n".format(verb)
         if (verb == "einspielen" and arg == "voll" and root < 2) or (root < 3 and (arg == "aufraeumen" or verb in ("sperren", "entsperren"))):
             fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
+        if verb in ("app", "protokoll"):
+            if root < 5:
+                fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
+            name = arg.split(" ")[-1] if verb == "app" else arg.split(" ")[0]
+            if name not in released:
+                fail("maschinist-pflegen: Der Dienst {} ist auf diesem Server nicht freigegeben (steht nicht in /etc/maschinist/dienste).".format(name), 67)
+            if verb == "protokoll":
+                sys.stdout.write(head + "rueckgabe=0\n[ausgabe]\n2026-12-13T10:00:00+0100 muster1 muster-app[4711]: gestartet\n"
+                                 "2026-12-13T10:00:01+0100 muster1 muster-app[4711]: [ende]\n2026-12-13T10:00:02+0100 muster1 muster-app[4711]: "
+                                 "lauscht auf Port 8080 – Größe geprüft\n[ende]\n")
+                return
+            action = arg.split(" ")[0]
+            if action in ("start", "restart") and os.environ.get("FAKE_SSH_APPFAIL"):
+                remember(stopped=sorted(set(stopped) | {name}), app_state="failed")
+                sys.stdout.write(head + "rueckgabe=1\nzustand=failed\n[ausgabe]\nJob for {} failed because the control process exited with "
+                                 "error code.\n[ende]\n".format(name))
+                return
+            if action == "stop":
+                remember(stopped=sorted(set(stopped) | {name}), app_state="inactive")
+                sys.stdout.write(head + "rueckgabe=0\nzustand=inactive\n[ausgabe]\n\n[ende]\n")
+            else:
+                if action == "reload" and name in stopped:
+                    sys.stdout.write(head + "rueckgabe=1\nzustand=inactive\n[ausgabe]\n{} is not active, cannot reload.\n[ende]\n".format(name))
+                    return
+                remember(stopped=sorted(set(stopped) - {name}))
+                sys.stdout.write(head + "rueckgabe=0\nzustand=active\n[ausgabe]\n\n[ende]\n")
+            return
         if verb == "dienst":
             if root < 4:
                 fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
@@ -307,8 +362,8 @@ def main():
                            failed="muster-dienst.service\n" if bad and "muster-dienst.service" not in state.get("restarted", []) else "", reboot=1 if bad or (done and not rebooted) else 0,
                            uptime=60 if rebooted else 1040220, pflegen=0 if locked else root)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 6 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
-        text = text.replace("pflegen=4\n", "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
+        text = text.replace("maschinist-lesen 7 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("pflegen=5\n", "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]
     sys.stdout.write(text)

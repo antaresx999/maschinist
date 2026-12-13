@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ t('mod.anwendungen.name') }} · {{ site_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('mod.anwendungen.name') }}</h1>
+    <p class="muted">{{ t('mod.anwendungen.desc') }}</p>
+  </div>
+  {% if is_admin %}<a class="btn primary" href="/anwendungen/neu">{{ t('app.new') }}</a>{% endif %}
+</div>
+{% if not blocks %}
+<div class="card empty"><h2>{{ t('app.none_title') }}</h2><p class="muted">{{ t('app.none_text') }}</p></div>
+{% else %}
+{% for (system_id, system_name), entries in blocks.items() %}
+<div class="section-row"><h2>{{ system_name }}</h2></div>
+<div class="cards">
+  {% for e in entries %}
+  <a class="card tile state-{{ 'pending' if e.level == 'unknown' else e.level }}" href="/anwendungen/{{ e.id }}">
+    <div class="tile-head">
+      <h2>{{ e.name }}</h2>
+      <span class="tag level-{{ 'pending' if e.level == 'unknown' else e.level }}">{{ t('app.level_' ~ e.level) }}</span>
+    </div>
+    <div class="kv">
+      {% if e.unit %}<span>{{ t('app.unit') }}</span><b class="{{ 'neg' if e.unit_state and not e.running }}">{% if e.unit_state %}{{ e.unit_state.active }}{% if e.unit_state.sub %} <span class="sub">{{ e.unit_state.sub }}</span>{% endif %}{% else %}–{% endif %}</b>{% endif %}
+      {% if e.url %}<span>{{ t('app.address') }}</span><b class="{{ 'neg' if e.http and not e.http.ok }}">{% if e.http.status %}HTTP {{ e.http.status }}{% if e.http.ms is not none %} <span class="sub">{{ e.http.ms }} ms</span>{% endif %}{% elif e.http %}{{ t('app.no_answer') }}{% else %}–{% endif %}</b>{% endif %}
+      {% if e.unit_state.memory is not none and e.unit_state.memory is defined %}<span>{{ t('host.metric_mem') }}</span><b>{{ size(e.unit_state.memory) }}</b>{% endif %}
+    </div>
+    <p class="sub tile-foot">{% if e.checked_at %}{{ t('ipmi.checked', when=e.checked_at|dt) }}{% else %}{{ t('ipmi.pending_text') }}{% endif %}</p>
+  </a>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -38,7 +38,12 @@ KINDS = {
     "host_warning": {"enabled": True, "after": 3, "severity": "warning", "module": "systeme"},
     "host_reboot": {"enabled": False, "after": 1, "severity": "warning", "module": "systeme"},
     "host_security": {"enabled": False, "after": 1, "severity": "warning", "module": "systeme"},
+    # Anwendungen (E11): je Anwendung eine Störung (Schlüssel: ihr Name)
+    "app_unit": {"enabled": True, "after": 2, "severity": "critical", "module": "anwendungen"},
+    "app_http": {"enabled": True, "after": 2, "severity": "critical", "module": "anwendungen"},
+    "app_cert": {"enabled": True, "after": 1, "severity": "warning", "module": "anwendungen"},
 }
+APP_KINDS = ("app_unit", "app_http", "app_cert")
 HOST_KINDS = ("host_down", "host_denied", "host_critical", "host_warning", "host_reboot", "host_security")
 # Schwellen und ihre Vorgaben: Platte (Prozent belegt) auffällig und kritisch; Arbeitsspeicher (Prozent belegt) und
 # Last je Prozessor über fünf Minuten – beide ab Werk aus (0), weil sie von Server zu Server Verschiedenes bedeuten.
@@ -169,6 +174,14 @@ def evaluate_host(conn, entry):
         observe(conn, system_id, "host_warning", level == "warning", detail)
         observe(conn, system_id, "host_reboot", bool(entry["data"].get("os", {}).get("reboot")))
         observe(conn, system_id, "host_security", entry["n_security"] > 0, str(entry["n_security"]) if entry["n_security"] else "")
+
+
+def close_key(conn, system_id, kinds, key):
+    """Die Grundlage einer Störung mit Schlüssel ist weg (die Anwendung gelöscht oder umbenannt): Sie endet still."""
+    marks = ",".join("?" * len(kinds))
+    conn.execute("UPDATE incidents SET closed_at=datetime('now') WHERE system_id=? AND key=? AND closed_at IS NULL AND kind IN ({})".format(marks),
+                 [system_id, key] + list(kinds))
+    conn.execute("DELETE FROM watch_state WHERE system_id=? AND key=? AND kind IN ({})".format(marks), [system_id, key] + list(kinds))
 
 
 def evaluate_reach(conn, system_id, found):
