@@ -19,6 +19,10 @@ KINDS = {
     "power_off": {"enabled": False, "after": 2, "severity": "warning", "module": "ipmi"},
     "ping_down": {"enabled": True, "after": 3, "severity": "critical", "module": "systeme"},
     "port_down": {"enabled": True, "after": 3, "severity": "critical", "module": "systeme"},
+    "snmp_down": {"enabled": True, "after": 3, "severity": "critical", "module": "systeme"},
+    "snmp_denied": {"enabled": True, "after": 1, "severity": "warning", "module": "systeme"},
+    "snmp_critical": {"enabled": True, "after": 2, "severity": "critical", "module": "systeme"},
+    "snmp_warning": {"enabled": True, "after": 3, "severity": "warning", "module": "systeme"},
 }
 BMC_KINDS = ("bmc_down", "bmc_denied", "health_critical", "health_warning", "power_off")
 SEVERITIES = ("warning", "critical")
@@ -115,6 +119,19 @@ def evaluate_bmc(conn, entry):
         observe(conn, system_id, "health_critical", level == "critical", causes)
         observe(conn, system_id, "health_warning", level == "warning", causes)
         observe(conn, system_id, "power_off", entry["power"] == "off")
+
+
+def evaluate_snmp(conn, entry, detail=""):
+    """Nach einer Abfrage über SNMP: ``entry`` ist der Stand des Geräts (``nas.state``), ``detail`` nennt in Worten,
+    was es bemängelt."""
+    if not entry or entry["level"] == "pending":
+        return
+    system_id, level = entry["id"], entry["level"]
+    observe(conn, system_id, "snmp_down", level == "down", entry["error"])
+    observe(conn, system_id, "snmp_denied", level == "denied", entry["error"])
+    if entry["ok"]:             # über seinen Zustand sagt nur ein Gerät etwas, das geantwortet hat
+        observe(conn, system_id, "snmp_critical", level == "critical", detail)
+        observe(conn, system_id, "snmp_warning", level == "warning", detail)
 
 
 def evaluate_reach(conn, system_id, found):

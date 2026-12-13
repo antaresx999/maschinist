@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import audit, hosts, i18n, ipmi, metrics, modules, notify, plans, ssh, systems, tasks, updates, watch
+from app import audit, hosts, i18n, ipmi, metrics, modules, nas, notify, plans, snmp, ssh, systems, tasks, updates, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -31,7 +31,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan|nas)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
@@ -39,11 +39,15 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"bak.kind_" + k for k in ("auto", "manual", "restore")}
     for kind, spec in systems.KINDS.items():          # ein Zugang ohne Passwort (SSH) hat dazu keinen Fehlertext
         used |= {"sys.kind_" + kind, "sys.err_user_" + kind} | ({"sys.err_secret_" + kind} if spec["secret"] else set())
+        used |= {"sys.err_" + key for key in spec.get("text", {})}
     used |= {"host.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending", "unconfirmed")}
     used |= {"host.cause_" + k for k, _ in ssh.CAUSES} | {"host.cause_script", "host.cause_unconfirmed"}
     used |= {"host.metric_" + k for k in ("load", "cpu", "mem", "swap", "disk")}
     used |= {"upd.mode_" + m for m in updates.MODES} | {"upd.act_" + a for a in ("alles", "sicherheit", "voll", "aufraeumen", "neustart")}
     used |= {"upd.act_text_" + a for a in ("alles", "sicherheit", "voll", "aufraeumen", "neustart")}
+    used |= {"nas.cause_" + c for c, _ in snmp.CAUSES} | {"nas.metric_" + m for m in ("temp", "load", "cpu", "mem", "vol", "disk")}
+    used |= {"nas.disk_{}".format(n) for n in range(1, 6)} | {"nas.health_{}".format(n) for n in range(1, 5)}
+    used |= {"nas.raid_{}".format(n) for n in nas.RAID_NAMED} | {"nas.reason_" + r for r in ("system", "power", "fan", "cpu_fan", "pool", "disk", "volume")}
     used |= {"plan.mode_" + m for m in plans.MODES} | {"plan.notify_" + n for n in plans.NOTIFY} | {"plan.day_{}".format(d) for d in range(7)}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}

@@ -16,10 +16,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Borg installieren (damit der Test mit dem echten Borg läuft)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup
+      - name: Borg und net-snmp installieren (damit die Tests mit den echten Programmen laufen)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq borgbackup snmp snmpd
+          # Der Test startet seinen eigenen SNMP-Dienst auf einem freien Port; der des Systems und dessen Fesseln stören dabei.
+          sudo systemctl stop snmpd || true
+          sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.snmpd 2>/dev/null || true
       - run: pip install -r requirements.txt -r requirements-test.txt
-      - run: python -m pytest -q
+      - run: python -m pytest -q -rs
       - name: Skripte auf Schreibfehler prüfen
         run: for f in deploy/*.sh app/static/*.sh; do sh -n "$f"; done
 
@@ -40,6 +44,7 @@ jobs:
           sudo test -f /var/lib/maschinist/initial-admin-password.txt
           borg --version
           ipmitool -V
+          snmpbulkwalk -V
       - name: Update-Lauf (zweite Installation)
         run: |
           sudo ./deploy/install.sh

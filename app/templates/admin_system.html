@@ -141,7 +141,47 @@ chmod 440 /etc/sudoers.d/maschinist && visudo -cf /etc/sudoers.d/maschinist</pre
   </form>
   {% endif %}
 </div>
-<p class="hint">{{ t('sys.more_kinds') }}</p>
+{% set n = accesses.get('snmp') %}
+<div class="card steps" id="zugang-snmp">
+  <h2>{{ t('sys.kind_snmp') }} {% if n %}<span class="tag state-new">{{ t('sys.access_set') }}</span>{% else %}<span class="tag grey">{{ t('sys.access_unset') }}</span>{% endif %}</h2>
+  <p class="muted">{{ t('sys.snmp_text') }}</p>
+  <form method="post" action="/admin/systeme/{{ edit.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_save"><input type="hidden" name="kind" value="snmp">
+    <div class="row">
+      <label>{{ t('sys.snmp_address') }}<input name="address" value="{{ n.address if n else edit.address }}" maxlength="255" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('sys.port') }}<input type="number" name="port" min="1" max="65535" value="{{ n.port if n else kinds.snmp.port }}"></label>
+    </div>
+    <div class="row">
+      <label>{{ t('login.username') }}<input name="username" value="{{ n.username if n else 'maschinist' }}" maxlength="32" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('sys.snmp_auth') }}
+        <select name="auth">{% for p in kinds.snmp.options.auth %}<option value="{{ p }}"{{ ' selected' if (n.opts.auth if n and n.opts.auth else 'SHA') == p }}>{{ p }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="row">
+      <label>{{ t('login.password') }}<input type="password" name="secret" minlength="8" maxlength="64" autocomplete="new-password"{{ '' if n and n.has_secret else ' required' }} placeholder="{{ t('sys.secret_set') if n and n.has_secret }}"></label>
+      <label>{{ t('sys.snmp_priv') }}
+        <select name="priv">{% for p in kinds.snmp.options.priv %}<option value="{{ p }}"{{ ' selected' if (n.opts.priv if n and n.opts.priv else 'AES') == p }}>{{ t('sys.snmp_priv_none') if p == 'none' else p }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="row">
+      <label>{{ t('sys.snmp_secret2') }}<input type="password" name="secret2" minlength="8" maxlength="64" autocomplete="new-password" placeholder="{{ t('sys.secret_set') if n and n.opts.secret2 else t('sys.snmp_secret2_same') }}"></label>
+      <label>{{ t('sys.snmp_mac') }}<input name="mac" value="{{ n.opts.mac if n and n.opts.mac }}" maxlength="17" placeholder="00:11:32:…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    </div>
+    <p class="hint">{{ t('sys.snmp_hint') }}</p>
+    <div class="actions"><button class="btn primary">{{ t('sys.access_save') }}</button></div>
+  </form>
+  <h3>{{ t('sys.snmp_step_device') }}</h3>
+  <p>{{ t('sys.snmp_device_text') }}</p>
+  {% if n %}
+  <h3>{{ t('sys.snmp_step_test') }}</h3>
+  {% if snmp_state and snmp_state.ok %}<p>{{ t('sys.snmp_last_ok', when=snmp_state.checked_at|dt) }} <a href="/systeme/geraete/{{ edit.id }}">{{ t('mod.systeme.name') }}</a></p>
+  {% elif snmp_state and snmp_state.checked_at %}<p class="warn">{% if snmp_state.cause %}{{ t('nas.cause_' ~ snmp_state.cause) }} {% endif %}{{ t('nas.tool_says', reason=snmp_state.error) }}</p>{% endif %}
+  <form class="actions left" method="post" action="/admin/systeme/{{ edit.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="snmp_test"><button class="btn">{{ t('sys.ssh_test') }}</button></form>
+  <form class="section-form" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.access_delete_confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_delete"><input type="hidden" name="kind" value="snmp">
+    <p class="hint">{{ t('sys.access_changed', when=n.changed_at|dt) }}</p>
+    <div class="actions"><button class="btn danger">{{ t('sys.access_delete') }}</button></div>
+  </form>
+  {% endif %}
+</div>
 
 <form class="card narrow danger-zone" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.delete_confirm', name=edit.name) }}">
   <h2>{{ t('sys.delete') }}</h2>

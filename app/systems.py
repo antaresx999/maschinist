@@ -29,6 +29,11 @@ KINDS = {
     # SSH: kein Passwort – Maschinist meldet sich mit seinem eigenen Schlüssel an. ``keep``: Angaben, die Maschinist
     # selbst zum Zugang merkt und die bleiben, solange Adresse und Port dieselben sind (der bestätigte Schlüssel des Servers).
     "ssh": {"port": 22, "user": re.compile(r"[a-z_][a-z0-9_\-]{0,31}"), "secret": None, "keep": ("host_key",)},
+    # SNMP Version 3 (lesen): Benutzer mit Passwort; ``secret2``: ein zweites Passwort für die Verschlüsselung (leer:
+    # dasselbe wie das erste); ``text``: freie Angaben mit ihrer Form (mac: Hardware-Adresse fürs Wecken über das Netz).
+    "snmp": {"port": 161, "user": re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}"), "secret": re.compile(r"[\x20-\x7e]{8,64}"),
+             "secret2": re.compile(r"[\x20-\x7e]{8,64}"), "options": {"auth": ("SHA", "MD5"), "priv": ("AES", "DES", "none")},
+             "text": {"mac": re.compile(r"[0-9A-Fa-f]{2}([:-]?[0-9A-Fa-f]{2}){5}")}},
 }
 
 NAME_MAX, NOTE_MAX, TAGS_MAX, TAG_MAX = 60, 2000, 12, 30
@@ -236,8 +241,22 @@ def save_access(conn, system_id, kind, form):
     else:
         raise Invalid("sys.err_secret_missing")
     chosen = {key: str(form.get(key)) for key, allowed in spec.get("options", {}).items() if form.get(key) in allowed}
+    before = json.loads(current["options"] or "{}") if current else {}
+    for key, pattern in spec.get("text", {}).items():
+        value = str(form.get(key) or "").strip()
+        if value and not pattern.fullmatch(value):
+            raise Invalid("sys.err_" + key)
+        if value:
+            chosen[key] = value
+    if spec.get("secret2"):                     # ein zweites Passwort, verschlüsselt wie das erste; leer lässt es, wie es ist
+        second = str(form.get("secret2") or "")
+        if second:
+            if not spec["secret2"].fullmatch(second):
+                raise Invalid("sys.err_secret_" + kind)
+            chosen["secret2"] = vault.encrypt(second, _purpose(system_id, kind + "-2"))
+        elif before.get("secret2"):
+            chosen["secret2"] = before["secret2"]
     if current and (current["address"], current["port"]) == (address, port):
-        before = json.loads(current["options"] or "{}")
         chosen.update({key: before[key] for key in spec.get("keep", ()) if key in before})
     options = json.dumps(chosen)
     if current:
@@ -271,6 +290,13 @@ def secret_of(conn, system_id, kind):
     """Das Passwort eines Zugangs im Klartext – nur für die Verbindung zum Gerät, nie für eine Seite."""
     row = conn.execute("SELECT secret FROM accesses WHERE system_id=? AND kind=?", (system_id, kind)).fetchone()
     return vault.decrypt(row["secret"], _purpose(system_id, kind)) if row else ""
+
+
+def secret2_of(conn, system_id, kind):
+    """Das zweite Passwort eines Zugangs im Klartext – oder '' (dann gilt das erste)."""
+    row = conn.execute("SELECT options FROM accesses WHERE system_id=? AND kind=?", (system_id, kind)).fetchone()
+    sealed = json.loads(row["options"] or "{}").get("secret2") if row else ""
+    return vault.decrypt(sealed, _purpose(system_id, kind + "-2")) if sealed else ""
 
 
 def count_with(conn, kind):

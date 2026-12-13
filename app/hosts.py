@@ -318,11 +318,17 @@ def counts(conn):
 
 
 def _summary(conn, user, t):
-    found = counts(conn)
+    from . import nas           # hier, weil nas seinerseits dieses Modul nicht braucht, die Übersicht aber beide zählt
+    found, devices = counts(conn), nas.counts(conn)
+    found["total"] += devices["total"]
+    found["trouble"] += devices["trouble"]
+    found["down"] += devices["down"]
     figures = [(t("host.sum_systems"), found["total"])]
     for key in ("trouble", "down", "updates", "reboot"):
         if found[key]:
             figures.append((t("host.sum_" + key), found[key]))
+    if devices["upgrade"]:
+        figures.append((t("nas.sum_upgrade"), devices["upgrade"]))
     return figures
 
 

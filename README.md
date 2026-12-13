@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7) und das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – und das Lesen einer Synology über SNMP (E9, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -182,6 +182,18 @@ Ein Plan aktualisiert mehrere Server nacheinander, in fester Reihenfolge – auf
 - Erlaubt der Plan den Neustart und verlangt ihn der Server, startet der Plan ihn neu und wartet, bis er wieder
   antwortet, bevor der nächste drankommt.
 - Das Ergebnis geht auf Wunsch an die Kanäle für Meldungen: nie, nur bei einem Fehler oder immer.
+
+### Geräte über SNMP: Synology
+
+Geräte ohne BMC und ohne SSH liest Maschinist über SNMP Version 3 – zuerst die Synology: Zustand von System, Netzteil
+und Lüftern, Platten, Speicherpools, Volumes, Auslastung. Beim System gibt es dafür den Zugang «SNMP».
+
+- Gelesen wird nur, mit dem Programm `snmpbulkwalk` (net-snmp). Benutzer und Passwörter stehen dabei nie auf der
+  Befehlszeile.
+- Maschinist übernimmt das Urteil des Geräts: Ein beeinträchtigter Pool oder eine ausgefallene Platte wird zur
+  Störung und geht an die Kanäle für Meldungen.
+- Ein Update des Betriebssystems wird nur gemeldet.
+- Ein ausgeschaltetes Gerät lässt sich über Wake-on-LAN wecken, wenn Maschinist im selben Netz steht.
 
 ## Störungen und Meldungen
 

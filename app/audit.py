@@ -12,7 +12,7 @@ ACTIONS = [
     "group_created", "group_saved", "group_deleted",
     "system_created", "system_saved", "system_deleted",
     "access_saved", "access_deleted", "ssh_trusted",
-    "host_lists", "host_update", "host_reboot", "host_hold", "host_unhold",
+    "host_lists", "host_update", "host_reboot", "host_hold", "host_unhold", "wol_sent",
     "plan_saved", "plan_deleted", "plan_run",
     "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm", "bmc_fan", "bmc_policy", "bmc_sel_clear",
     "console_open", "console_close", "kvm_open",

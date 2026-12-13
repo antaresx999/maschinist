@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, charts, db, hosts, metrics, modules, ssh, tasks, updates
+from . import audit, charts, db, hosts, metrics, modules, nas, ssh, tasks, updates
 from .security import require_csrf
 from .web import client_ip, flash, render, require_module, tr
 
@@ -38,8 +38,8 @@ def known_metrics(conn, system_id):
 def overview(request: Request):
     require_module(request, "systeme")
     with db.get() as conn:
-        entries = hosts.overview(conn)
-    return render(request, "systeme.html", {"entries": entries, "size": size, "duration": duration,
+        entries, devices = hosts.overview(conn), nas.overview(conn)
+    return render(request, "systeme.html", {"entries": entries, "devices": devices, "size": size, "duration": duration,
                                             "DISK_WARN": hosts.DISK_WARN, "DISK_CRIT": hosts.DISK_CRIT})
 
 

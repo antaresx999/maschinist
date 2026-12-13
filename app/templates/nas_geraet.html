@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.name }} · {{ t('mod.systeme.name') }} · {{ site_name }}{% endblock %}
+{% macro label(name) %}{% if name.startswith('vol:') %}{{ t('nas.metric_vol', name=name[4:]) }}{% elif name.startswith('disk:') %}{{ t('nas.metric_disk', name=name[5:]) }}{% else %}{{ t('nas.metric_' ~ name) }}{% endif %}{% endmacro %}
+{% macro state(value, good=1) %}{% if value is none %}–{% elif value == good %}<span class="tag level-ok">{{ t('nas.normal') }}</span>{% else %}<span class="tag level-critical">{{ t('nas.failed') }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ entry.name }} <span class="tag level-{{ entry.level }}">{{ t('host.level_' ~ entry.level) }}</span></h1>
+    <p class="muted">{{ entry.group_name or t('sys.no_group') }} · SNMP {{ entry.snmp_user }}@{{ entry.snmp_address }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
+  </div>
+  <form method="post" action="/systeme/geraete/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
+</div>
+{% if entry.level == 'pending' %}
+<p class="notice">{{ t('ipmi.pending_text') }}</p>
+{% elif entry.level in ('down', 'denied') %}
+<p class="notice warn">{% if entry.cause %}<b>{{ t('nas.cause_' ~ entry.cause) }}</b> {% endif %}{{ t('nas.tool_says', reason=entry.error) }}{% if entry.read_at %} {{ t('ipmi.last_read', when=entry.read_at|dt) }}{% endif %}</p>
+{% if entry.paused %}<p class="hint">{{ t('nas.auth_pause') }}</p>{% endif %}
+{% elif entry.stale %}
+<p class="notice warn">{{ t('ipmi.stale_text') }}</p>
+{% endif %}
+{% for severity, text in reasons %}<p class="notice warn">{{ text }}</p>{% endfor %}
+{% if entry.upgrade %}<p class="notice">{{ t('nas.upgrade_text') }}</p>{% endif %}
+
+{% if entry.read %}
+{% set d = entry.data %}
+{% set up = duration(d.system.uptime) %}
+<div class="cards">
+  <div class="card">
+    <h2>{{ t('nas.device') }}</h2>
+    <div class="kv">
+      {% if d.system.model %}<span>{{ t('nas.model') }}</span><b>{{ d.system.model }}</b>{% endif %}
+      {% if d.system.version %}<span>{{ t('nas.version') }}</span><b>{{ d.system.version }}{% if d.system.upgrade == 1 %} <span class="tag level-warning">{{ t('nas.upgrade') }}</span>{% endif %}</b>{% endif %}
+      {% if d.system.serial %}<span>{{ t('nas.serial') }}</span><b class="mono">{{ d.system.serial }}</b>{% endif %}
+      <span>{{ t('host.hostname') }}</span><b>{{ d.system.name or '–' }}</b>
+      <span>{{ t('host.uptime') }}</span><b>{% if d.system.uptime is none %}–{% else %}{{ t('host.uptime_value', days=up[0], hours=up[1], minutes=up[2]) }}{% endif %}</b>
+      {% if not d.vendor %}<span>{{ t('nas.descr') }}</span><b class="sub">{{ d.system.descr or '–' }}</b>{% endif %}
+    </div>
+    {% if not d.vendor %}<p class="hint">{{ t('nas.generic') }}</p>{% endif %}
+  </div>
+  {% if d.vendor %}
+  <div class="card">
+    <h2>{{ t('nas.health') }}</h2>
+    <div class="kv">
+      <span>{{ t('nas.st_system') }}</span><b>{{ state(d.status.system) }}</b>
+      <span>{{ t('nas.st_power') }}</span><b>{{ state(d.status.power) }}</b>
+      <span>{{ t('nas.st_fan') }}</span><b>{{ state(d.status.fan) }}</b>
+      <span>{{ t('nas.st_cpu_fan') }}</span><b>{{ state(d.status.cpu_fan) }}</b>
+      <span>{{ t('nas.metric_temp') }}</span><b>{{ d.status.temperature ~ ' °C' if d.status.temperature is not none else '–' }}</b>
+    </div>
+  </div>
+  {% endif %}
+  <div class="card">
+    <h2>{{ t('host.usage') }}</h2>
+    <div class="kv">
+      <span>{{ t('host.load') }}</span><b>{% if d.load %}{{ '%.2f'|format(d.load['1']) }} · {{ '%.2f'|format(d.load['5']) }} · {{ '%.2f'|format(d.load['15']) }}{% else %}–{% endif %}</b>
+      <span>{{ t('host.metric_cpu') }}</span><b>{{ d.cpu ~ ' %' if d.cpu is not none else '–' }}</b>
+      <span>{{ t('host.metric_mem') }}</span><b>{% if not d.mem %}–{% else %}{{ '%.0f'|format(d.mem.percent) }} % <span class="sub">{{ t('host.of', part=size(d.mem.total - d.mem.available), whole=size(d.mem.total)) }}</span>{% endif %}</b>
+    </div>
+  </div>
+</div>
+
+{% if known %}
+<div class="card">
+  <div class="card-head">
+    <h2>{{ t('ipmi.history') }}</h2>
+    <form class="chart-tools" method="get" action="/systeme/geraete/{{ entry.id }}">
+      <select name="wert" aria-label="{{ t('host.value') }}">
+        {% for name in known %}<option value="{{ name }}"{{ ' selected' if name == metric }}>{{ label(name) }}</option>{% endfor %}
+      </select>
+      <select name="zeit" aria-label="{{ t('ipmi.range') }}">
+        {% for r in ranges %}<option value="{{ r }}"{{ ' selected' if r == span }}>{{ t('ipmi.range_' ~ r) }}</option>{% endfor %}
+      </select>
+      <button class="btn sm">{{ t('ipmi.show') }}</button>
+    </form>
+  </div>
+  {% if chart %}{{ chart }}<p class="hint">{{ label(metric) }} · {{ t('ipmi.points', n=n_points) }}</p>
+  {% else %}<p class="muted">{{ t('ipmi.history_none') }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if d.pools %}
+<div class="section-row"><h2>{{ t('nas.pools') }}</h2></div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('plan.name') }}</th><th>{{ t('nas.state') }}</th><th class="num">{{ t('host.size') }}</th><th class="num">{{ t('host.free') }}</th><th class="num">{{ t('nas.assigned') }}</th></tr></thead>
+  <tbody>
+  {% for p in d.pools %}
+  <tr><td><b>{{ p.name }}</b></td>
+    <td><span class="tag level-{{ 'critical' if p.status in (11, 12) else 'warning' if p.status != 1 else 'ok' }}">{{ t(raid_key(p.status), n=p.status) }}</span></td>
+    <td class="num">{{ size(p.total) }}</td><td class="num">{{ size(p.free) }}</td><td class="num">{{ '%.0f'|format(p.percent) ~ ' %' if p.percent is not none else '–' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="hint">{{ t('nas.pools_hint') }}</p>
+{% endif %}
+
+{% if d.volumes %}
+<div class="section-row"><h2>{{ t('nas.volumes') }}</h2></div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('host.mount') }}</th><th class="num">{{ t('host.size') }}</th><th class="num">{{ t('host.used') }}</th><th class="num">{{ t('host.free') }}</th><th class="num"></th></tr></thead>
+  <tbody>
+  {% for v in d.volumes %}
+  <tr><td><b>{{ v.mount }}</b></td><td class="num">{{ size(v.size) }}</td><td class="num">{{ size(v.used) }}</td><td class="num">{{ size(v.size - v.used) }}</td>
+    <td class="num"><span class="tag level-{{ 'critical' if v.percent >= VOLUME_CRIT else 'warning' if v.percent >= VOLUME_WARN else 'ok' }}">{{ '%.0f'|format(v.percent) }} %</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+{% if d.disks %}
+<div class="section-row"><h2>{{ t('nas.disks') }} <span class="tag grey">{{ d.disks|length }}</span></h2></div>
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('nas.disk') }}</th><th class="hide-sm">{{ t('nas.model') }}</th><th>{{ t('nas.state') }}</th><th>{{ t('nas.disk_health') }}</th><th class="num">{{ t('nas.metric_temp') }}</th><th class="num hide-sm">{{ t('nas.bad_sectors') }}</th><th class="num hide-sm">{{ t('nas.remain_life') }}</th></tr></thead>
+  <tbody>
+  {% for k in d.disks %}
+  <tr><td class="nowrap"><b>{{ k.name }}</b></td><td class="hide-sm">{{ k.model or '–' }} <span class="sub">{{ k.type }}</span></td>
+    <td>{% if k.status is none %}–{% else %}<span class="tag level-{{ 'critical' if k.status in (4, 5) else 'ok' if k.status == 1 else 'grey' }}">{{ t('nas.disk_' ~ k.status) if 1 <= k.status <= 5 else k.status }}</span>{% endif %}</td>
+    <td>{% if k.health is none %}–{% else %}<span class="tag level-{{ 'critical' if k.health in (3, 4) else 'warning' if k.health == 2 else 'ok' }}">{{ t('nas.health_' ~ k.health) if 1 <= k.health <= 4 else k.health }}</span>{% endif %}</td>
+    <td class="num">{{ k.temperature ~ ' °C' if k.temperature is not none else '–' }}</td>
+    <td class="num hide-sm">{{ k.bad_sectors if k.bad_sectors is not none else '–' }}</td>
+    <td class="num hide-sm">{{ k.remain_life ~ ' %' if k.remain_life is not none and k.remain_life >= 0 else '–' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endif %}
+
+<div class="card" id="netz">
+  <h2>{{ t('nas.network') }}</h2>
+  {% if entry.interfaces %}
+  <table class="table">
+    <thead><tr><th>{{ t('nas.card') }}</th><th>{{ t('nas.mac') }}</th><th>{{ t('nas.link') }}</th></tr></thead>
+    <tbody>
+    {% for c in entry.interfaces %}
+    <tr><td><b>{{ c.name }}</b></td><td class="mono">{{ c.mac }}</td><td>{{ t('nas.link_up') if c.up else t('nas.link_down') }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">{{ t('nas.no_cards') }}</p>{% endif %}
+  {% if can_write %}
+  <h3>{{ t('nas.wake') }}</h3>
+  <p class="muted">{{ t('nas.wake_text') }}</p>
+  {% if macs %}
+  <form class="actions left" method="post" action="/systeme/geraete/{{ entry.id }}/wecken">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('nas.wake') }}</button>
+    <span class="sub mono">{{ macs|join(' · ') }}</span>
+  </form>
+  {% else %}<p class="hint">{{ t('nas.wake_no_mac') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-snmp">{{ t('nav.systems') }}</a>{% endif %}</p>{% endif %}
+  {% endif %}
+</div>
+{% endblock %}

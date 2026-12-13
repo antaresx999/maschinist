@@ -15,6 +15,8 @@ os.environ.update({
     # ebenso ein nachgestelltes ssh: Kein Test meldet sich an einem echten Server an
     "MASCHINIST_SSH_BIN": os.path.join(os.path.dirname(__file__), "fake_ssh.py"),
     "MASCHINIST_SSH_KEYSCAN_BIN": os.path.join(os.path.dirname(__file__), "fake_ssh_keyscan.py"),
+    # und ein nachgestelltes snmpbulkwalk: Kein Test fragt ein echtes Gerät
+    "MASCHINIST_SNMPWALK_BIN": os.path.join(os.path.dirname(__file__), "fake_snmp.py"),
 })
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -98,7 +100,7 @@ def clean():
     """Leerer Bestand: keine Systeme, Gruppen und Aufträge. Das Protokoll bleibt – es lässt sich nicht löschen."""
     def wipe():
         with db.get() as conn:
-            for table in ("update_plans", "notify_outbox", "notify_channels", "incidents", "watch_state", "watch_rules", "reach_state", "settings", "host_state",
+            for table in ("snmp_state", "update_plans", "notify_outbox", "notify_channels", "incidents", "watch_state", "watch_rules", "reach_state", "settings", "host_state",
                           "samples", "bmc_events", "bmc_state", "accesses", "systems", "system_groups", "jobs"):
                 conn.execute("DELETE FROM {}".format(table))
     wipe()

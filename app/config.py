@@ -36,7 +36,11 @@ IPMI_SECONDS = int(_env("IPMI_SECONDS", "60"))
 SSH_BIN = _env("SSH_BIN", "")
 SSH_KEYSCAN_BIN = _env("SSH_KEYSCAN_BIN", "")
 SSH_SECONDS = int(_env("SSH_SECONDS", "60"))
-RUN_DIR = DATA_DIR / "run"      # kurzlebige Dateien für den Aufruf von ssh; nur der Dienst darf hinein
+RUN_DIR = DATA_DIR / "run"      # kurzlebige Dateien für den Aufruf von ssh und snmpbulkwalk; nur der Dienst darf hinein
+# SNMP: das Programm «snmpbulkwalk» von net-snmp (leer = im Suchpfad) und wie oft (Sekunden) die Geräte abgefragt
+# werden; 0 = nie von selbst
+SNMPWALK_BIN = _env("SNMPWALK_BIN", "")
+SNMP_SECONDS = int(_env("SNMP_SECONDS", "60"))
 
 
 def ensure_dirs():

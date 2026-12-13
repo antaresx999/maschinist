@@ -62,6 +62,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 14 | SSH läuft über das Programm `ssh` (OpenSSH), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool (Entscheid 7): Jeder Aufruf lässt sich auf der Befehlszeile nachstellen, und der Installer bringt das Programm schon mit. Der private Schlüssel liegt verschlüsselt in der Datenbank und steht nur für die Dauer eines Aufrufs als Datei da | 2026-12-13 |
 | 15 | Was Maschinist an einem Server **ändern** darf, gibt der Server eigens frei: ein zweites Programm, `maschinist-pflegen`, das als root läuft und nur seine Aufträge kennt (Paketlisten laden, Updates einspielen, Stand eines Laufs, Neustart). Aufgerufen wird es über eine sudo-Regel, die dem Benutzer von Maschinist genau dieses eine Programm erlaubt; `maschinist-lesen` bleibt der einzige Eingang über SSH und reicht nur weiter, was in seiner Liste steht. Ohne die Freigabe kann Maschinist auf dem Server nur lesen. Ein Update läuft auf dem Server als eigener Dienst von systemd und zu Ende, auch wenn die Verbindung abbricht | 2026-12-13 |
 | 16 | Nach jedem gelungenen Einspielen **räumt der Server auf** (`apt-get autoremove` und `autoclean`) – so hat es der Nutzer entschieden (2026-12-13), nachdem auf einem Raspberry Pi alte Kernel liegen blieben. «Alle Updates einspielen» entfernt damit weiterhin kein Paket, das noch gebraucht wird, wohl aber, was als Abhängigkeit kam und niemand mehr braucht. Daneben gibt es «Aufräumen» als eigenen Lauf |
+| 17 | SNMP läuft über das Programm `snmpbulkwalk` (net-snmp), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool und ssh (Entscheide 7 und 14): Jede Abfrage lässt sich auf der Befehlszeile nachstellen. Nur **Version 3**, mit Passwort und Verschlüsselung; die älteren Versionen kennen nur ein Kennwort im Klartext. Benutzer und Passwörter stehen nie auf der Befehlszeile, sondern für die Dauer des Aufrufs in einer Datei, die nur der Dienst lesen darf. Maschinist liest über SNMP nur |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -271,10 +272,30 @@ Watchdog des BMC (setzt den Server zurück, wenn das Betriebssystem sich nicht m
 von Supermicro, die Betriebsart der Lüfter. BIOS-Einstellungen und Firmware gehen über IPMI nicht; neuere
 Supermicro-Platinen bieten dafür Redfish an, teils nur mit Lizenz (offene Frage 3).
 
-**Synology DS1823xs+.** Kein BMC. Über SNMP kommen Temperatur, Lüfter, Zustand der Platten und der Speicherpools,
-über SSH die Auslastung. Herunterfahren und Neustart über SSH oder die Schnittstelle von DSM, Einschalten über
-Wake-on-LAN (im DSM einzuschalten). Eine Konsole vor dem Start gibt es bei diesem Gerät nicht. Ob Updates von DSM
-angestossen werden sollen, ist offen (Frage 8).
+**Synology DS1823xs+.** Kein BMC. Gelesen wird sie über SNMP Version 3 (Entscheid 17), als Zugang der Art «SNMP»:
+
+- *Was gelesen wird:* Zustand von System, Netzteil und Lüftern, Temperatur, Modell und Fassung von DSM; je Platte
+  Zustand, Gesundheit, Temperatur, fehlerhafte Sektoren; je Speicherpool Zustand und Grösse; die Belegung der
+  Volumes; Last, Prozessor und Arbeitsspeicher; die Netzwerkkarten mit ihren Hardware-Adressen. Eine Runde sind
+  sieben Abfragen, jede Minute; die Netzwerkkarten einmal in der Stunde.
+- *Urteil:* Maschinist urteilt nicht selbst über Platten und Pools, es übernimmt das Urteil des Geräts. Kritisch:
+  System oder Netzteil gestört, Pool beeinträchtigt oder abgestürzt, Platte abgestürzt oder «kritisch», Volume ab
+  97 %. Auffällig: Lüfter gestört, Pool in Reparatur, Platte mit Warnung, Volume ab 90 %.
+- *Störungen:* vier Regeln im Watchdog – antwortet nicht, lehnt die Anmeldung ab, kritischer Zustand,
+  Auffälligkeit – mit Meldung über die eingerichteten Kanäle. Nach einer abgelehnten Anmeldung wartet Maschinist
+  eine Viertelstunde, bevor es von selbst wieder anklopft.
+- *Ursachen:* Maschinist unterscheidet, ob niemand antwortet, das Passwort abgelehnt wird, der Benutzer unbekannt
+  ist oder das Passwort der Verschlüsselung nicht stimmt (dann antwortet das Gerät auf die Anmeldung, danach nicht
+  mehr).
+- *Updates von DSM:* werden nur gemeldet («Update verfügbar»), nicht angestossen.
+- *Einschalten:* über Wake-on-LAN an die Hardware-Adressen, die das Gerät selbst genannt hat (oder eine beim Zugang
+  eingetragene). Das Paket geht als Rundruf ins Netz von Maschinist; es gibt keine Antwort – ob es geklappt hat,
+  zeigt die nächste Abfrage.
+- *Andere Geräte:* Ein Gerät, das die Nummern von Synology nicht kennt, wird mit dem gelesen, was jeder SNMP-Dienst
+  nennt (Name, Laufzeit, Last, Arbeitsspeicher, Dateisysteme, Netzwerkkarten).
+- *Nicht gebaut:* Herunterfahren und Neustart. Dafür bräuchte Maschinist an der Synology ein Konto mit
+  Administratorrechten (über die Schnittstelle von DSM oder SSH) – siehe Frage 8. Eine Konsole vor dem Start gibt es
+  bei diesem Gerät nicht.
 
 ### Modul 2: Systeme
 
@@ -473,8 +494,8 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | gebaut (0.8.0). Geprüft gegen die Konsole des nachgestellten ipmitool und an drei echten Servern (Baureihen X12 und X13): Verbindung über den BMC und Anmeldung am Betriebssystem. Rest siehe Frage 17 |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
-| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft ist Teil 1; Teil 2 an keinem echten Server. Rest siehe Frage 20 |
-| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
+| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft sind Teil 1 und aus Teil 2 das Aufräumen und ein Plan auf Knopfdruck; Zeitplan, Neustart im Plan und Sperren an keinem echten Server. Rest siehe Frage 20 |
+| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An der echten Synology nicht geprüft (Frage 21). Offen: Herunterfahren und Neustart (Frage 8) |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
 | E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | offen |
 | E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | offen |
@@ -513,9 +534,9 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 5 | ~~Welche Kanäle für Meldungen zuerst?~~ Beantwortet: E-Mail und Gotify (Entscheid 9) | E4 |
 | 6 | ~~SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root?~~ Beantwortet: eigener Benutzer (Entscheid 13) | E7, E11 |
 | 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
-| 8 | Synology: Sollen Updates von DSM angestossen werden oder nur gemeldet? Was SNMP und die Schnittstelle von DSM an diesem Modell liefern, ist am Gerät zu prüfen | E9 |
+| 8 | Synology: Updates von DSM werden nur gemeldet, nicht angestossen. Offen ist, ob Maschinist die Synology herunterfahren und neu starten können soll: Das verlangt dort ein Konto mit Administratorrechten, dessen Passwort bei Maschinist liegt – über die Schnittstelle von DSM (ohne zweiten Faktor für dieses Konto) oder über SSH. Lesen und Wecken kommen ohne ein solches Konto aus | E9 |
 | 9 | Rechte feiner als je Modul – je Gruppe von Systemen (etwa: darf nur die Testserver schalten)? | E1 |
-| 10 | Wahl der Bibliotheken: Für SSH ist sie entschieden (Entscheid 14: das Programm `ssh`). Für SNMP ist `pysnmp` vorgesehen – zu prüfen am Anfang von E9 | E9 |
+| 10 | Wahl der Bibliotheken: entschieden – für SSH das Programm `ssh` (Entscheid 14), für SNMP das Programm `snmpbulkwalk` statt `pysnmp` (Entscheid 17) | erledigt |
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
 | 13 | ~~Grafische Konsole: Java oder Fenster im Browser?~~ Beantwortet am Gerät: Die BMC der Baureihen X12 und X13 haben eine Konsole im Browser (Weg 2). Offen bleibt: ISO-Datei als virtuelles Laufwerk einlegen | E6 |
@@ -525,4 +546,5 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 17 | Textkonsole an echten Geräten, Rest: Verbindung und Anmeldung am Betriebssystem gehen an drei Servern. Ungeprüft ist, ob Start und BIOS in der Konsole erscheinen, und die Knöpfe für Del, F2, F11 und F12: Sie senden die Schreibweise für die Terminalart VT-UTF8; ein BIOS mit anderer Einstellung versteht sie nicht | E5 |
 | 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |
 | 19 | Linux lesen an echten Servern, Rest: Drei Proxmox-Server (Debian 13) sind mit den gezeigten Befehlen eingerichtet und werden gelesen, samt der Belegung ihrer ZFS-Pools; das Skript lief auch im CI unter Ubuntu und von Hand unter Debian 13 auf ARM. Ungeprüft: Server mit eigener Einschränkung der SSH-Benutzer (`AllowUsers`), andere Distributionen, ein Server mit ausstehenden Sicherheitsupdates. Die Zahl der Updates stammt aus den Paketlisten, die der Server schon hat; neu geladen werden sie erst mit E8 | E7 |
-| 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Ungeprüft an echten Servern: alles aus Teil 2 (Aufräumen, Sperren, Pläne mit Zeitplan und Neustart), Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |
+| 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Aus Teil 2 ist an einem Raspberry Pi das Aufräumen als eigener Lauf gelaufen (sechs Pakete eines alten Kernels entfernt, wie beim Lesen vorhergesagt). Ein Plan mit zwei Raspberry Pi lief auf Knopfdruck in der festgelegten Reihenfolge durch (vollständig, je mit Aufräumen danach; es stand nichts aus) und meldete sein Ergebnis über Gotify und E-Mail. Ungeprüft an echten Servern: ein Plan, der von selbst nach Zeitplan beginnt, der Neustart im Plan mit dem Warten auf die Rückkehr, das Ende des Wartungsfensters, das Sperren, Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |
+| 21 | Synology am echten Gerät: Die Nummern stammen aus der Anleitung von Synology und sind nur nachgestellt geprüft. Am Gerät zu prüfen: ob alle Angaben kommen (besonders Gesundheit, fehlerhafte Sektoren und Lebensdauer der Platten, die es erst seit DSM 7 gibt), ob die Zustände der Pools so gezählt werden wie angenommen, wie lange eine Runde dauert, ob das Wecken über das Netz ankommt (Maschinist muss im selben Netz stehen) und ob SSD-Cache und Erweiterungseinheiten richtig erscheinen | E9 |

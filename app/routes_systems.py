@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, bmc, console, db, hosts, notify, ssh, systems, updates
+from . import audit, bmc, console, db, hosts, nas, notify, ssh, systems, updates
 from .security import require_csrf
 from .web import client_ip, flash, render, require_admin, tr
 
@@ -31,6 +31,7 @@ def _form_page(request, conn, row, values=None, error=None, status=200):
            "ssh_seen": {"kind": seen.split(" ")[0], "print": ssh.fingerprint(seen)} if seen else None,
            "ssh_trusted": {"kind": trusted.split(" ")[0], "print": ssh.fingerprint(trusted)} if trusted else None,
            "ssh_state": hosts.state(conn, row["id"]) if ssh_access else None, "pflegen_hash": updates.script_hash(),
+           "snmp_state": nas.state(conn, row["id"]) if row else None,
            "maintenance": (values or {}).get("maintenance_until", "") if values else systems.local_from_utc((row or {}).get("maintenance_until")),
            "accesses": systems.accesses(conn, row["id"]) if row else {}, "kinds": systems.KINDS}
     return render(request, "admin_system.html", ctx, status=status)
@@ -156,6 +157,20 @@ async def edit(request: Request, system_id: int):
     here = "{}/{}".format(HERE, system_id)
     if action in ("ssh_scan", "ssh_trust", "ssh_test"):
         return _ssh_step(request, admin, system_id, action, str(form.get("fingerprint", "")), ip)
+    if action == "snmp_test":                           # «Verbindung prüfen»: ohne offene Verbindung zur Datenbank
+        with db.get() as conn:
+            _load(conn, system_id)
+        answered = nas.poll(system_id, force=True)
+        with db.get() as conn:
+            state = nas.state(conn, system_id)
+        if answered:
+            flash(request, "sys.snmp_works")
+        elif answered is None:
+            flash(request, "host.busy", "error")
+        else:
+            why = tr(request, "nas.cause_" + state["cause"]) if state and state["cause"] else ""
+            flash(request, "sys.snmp_fails", "error", why=why, reason=(state or {}).get("error") or "–")
+        return back(here + "#zugang-snmp")
     with db.get() as conn:
         row = _load(conn, system_id)
         try:
@@ -177,6 +192,8 @@ async def edit(request: Request, system_id: int):
                         bmc.forget(conn, system_id)
                     if kind == "ssh":
                         hosts.forget(conn, system_id)
+                    if kind == "snmp":
+                        nas.forget(conn, system_id)
                     audit.record(conn, "access_deleted", who=admin, system=row, detail=kind, ip=ip)
                     flash(request, "sys.access_deleted")
                 return back(here + "#zugang-" + kind)

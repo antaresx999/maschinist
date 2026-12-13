@@ -319,10 +319,26 @@ CREATE TABLE update_plans (
 );
 """
 
+V10 = """
+-- Stand eines Geräts, wie es ihn über SNMP nennt (zuerst: Synology). data: die letzte gelungene Lesung;
+-- inventory: was sich selten ändert (Netzwerkkarten mit ihren Hardware-Adressen, fürs Wecken über das Netz).
+CREATE TABLE snmp_state (
+    system_id    INTEGER PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+    checked_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    ok           INTEGER NOT NULL DEFAULT 0,
+    error        TEXT NOT NULL DEFAULT '',
+    cause        TEXT NOT NULL DEFAULT '',
+    data         TEXT NOT NULL DEFAULT '{}',
+    read_at      TEXT,
+    inventory    TEXT NOT NULL DEFAULT '{}',
+    inventory_at TEXT
+);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10]
 
 
 def connect():
