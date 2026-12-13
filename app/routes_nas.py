@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, charts, db, metrics, modules, nas
+from . import audit, charts, db, metrics, modules, nas, watch
 from .routes_hosts import duration, size
 from .security import require_csrf
 from .web import client_ip, flash, render, require_module, tr
@@ -25,18 +25,18 @@ def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
         entry = nas.state(conn, system_id)
         if not entry:
             raise HTTPException(404, "error.404")
-        known = known_metrics(conn, system_id)
+        known, limits = known_metrics(conn, system_id), watch.limits(conn)
         metric = wert if wert in known else (known[0] if known else "")
         span = zeit if zeit in metrics.RANGES else metrics.DEFAULT_RANGE
         now = int(time.time())
         points = metrics.series(conn, system_id, nas.PREFIX + metric, span, now) if metric else []
-    marks = [(nas.VOLUME_WARN, "warn"), (nas.VOLUME_CRIT, "crit")] if metric.startswith("vol:") else ()
+    marks = [(limits["disk_warn"], "warn"), (limits["disk_crit"], "crit")] if metric.startswith("vol:") else ()
     chart = charts.line(points, now - metrics.RANGES[span][0], now, marks, metric, floor=0)
     t = lambda key, **kw: tr(request, key, **kw)        # noqa: E731
     return render(request, "nas_geraet.html", {
         "entry": entry, "known": known, "metric": metric, "span": span, "ranges": list(metrics.RANGES), "chart": chart,
         "n_points": len(points), "size": size, "duration": duration, "reasons": [(r[0], nas.reason_text(r, t)) for r in entry["reasons"]],
-        "raid_key": nas.raid_key, "macs": nas.macs_of(entry), "VOLUME_WARN": nas.VOLUME_WARN, "VOLUME_CRIT": nas.VOLUME_CRIT,
+        "raid_key": nas.raid_key, "macs": nas.macs_of(entry), "VOLUME_WARN": limits["disk_warn"], "VOLUME_CRIT": limits["disk_crit"],
         "can_write": user["rights"]["systeme"] >= modules.WRITE})
 
 

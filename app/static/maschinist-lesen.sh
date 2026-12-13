@@ -15,6 +15,7 @@
 #   listen                         Paketlisten neu laden
 #   einspielen alles|sicherheit|voll|aufraeumen   Updates einspielen und aufräumen, als eigener Lauf auf dem Server
 #   sperren <Paket>, entsperren <Paket>   ein Paket von Updates ausnehmen (apt-mark hold) oder wieder zulassen
+#   dienst <Name>.service          einen fehlgeschlagenen Dienst neu starten
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -23,7 +24,7 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=5
+VERSION=6
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -51,6 +52,10 @@ case "$#:$verb:$arg" in
     2:sperren:*|2:entsperren:*)       # der Name eines Pakets: Kleinbuchstaben, Ziffern und + . : - (beginnt nicht damit)
         case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
         [ "${#arg}" -le 100 ] || deny
+        pflegen=1 ;;
+    2:dienst:*.service)                 # der Name eines Dienstes: Buchstaben, Ziffern und @ _ . : - (beginnt nicht damit)
+        case "$arg" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) deny ;; esac
+        [ "${#arg}" -le 200 ] || deny
         pflegen=1 ;;
     2:stand:*)
         case "$arg" in ''|*[!0-9]*) deny ;; esac

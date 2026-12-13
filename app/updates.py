@@ -85,6 +85,17 @@ def hold(system_id, package, on):
     return head.get("rueckgabe") == "0", output
 
 
+def restart_unit(system_id, unit):
+    """Lässt einen fehlgeschlagenen Dienst auf dem Server neu starten. Gibt (gelungen, Meldung) zurück; wirft
+    ``NotPossible`` oder ``ssh.SshError`` – etwa wenn der Dienst gar nicht fehlgeschlagen ist."""
+    if not ssh.UNIT.fullmatch(unit or ""):
+        raise ValueError(unit)
+    head, output = call(system_id, "dienst", unit, timeout=120)
+    ok = head.get("rueckgabe") == "0" and head.get("zustand") in ("active", "activating")
+    said = (output.strip().splitlines() or [""])[-1][:300]
+    return ok, said or head.get("zustand", "")
+
+
 def pending(conn, system_id):
     """Der Auftrag, der für dieses System gerade wartet oder läuft – oder None."""
     row = conn.execute("SELECT id FROM jobs WHERE kind=? AND system_id=? AND state IN ('queued','running') ORDER BY id DESC LIMIT 1",

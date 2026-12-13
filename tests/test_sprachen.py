@@ -31,7 +31,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan|nas)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd|plan|nas|heal)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
@@ -47,7 +47,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"upd.act_text_" + a for a in ("alles", "sicherheit", "voll", "aufraeumen", "neustart")}
     used |= {"nas.cause_" + c for c, _ in snmp.CAUSES} | {"nas.metric_" + m for m in ("temp", "load", "cpu", "mem", "vol", "disk")}
     used |= {"nas.disk_{}".format(n) for n in range(1, 6)} | {"nas.health_{}".format(n) for n in range(1, 5)}
-    used |= {"nas.raid_{}".format(n) for n in nas.RAID_NAMED} | {"nas.reason_" + r for r in ("system", "power", "fan", "cpu_fan", "pool", "disk", "volume")}
+    used |= {"nas.raid_{}".format(n) for n in nas.RAID_NAMED} | {"nas.reason_" + r for r in ("system", "power", "fan", "cpu_fan", "pool", "disk", "volume")} | {"nas.kind_pool", "nas.kind_volume"}
     used |= {"plan.mode_" + m for m in plans.MODES} | {"plan.notify_" + n for n in plans.NOTIFY} | {"plan.day_{}".format(d) for d in range(7)}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}

@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, db, metrics, modules, ssh, systems, tasks, vault
+from . import config, db, metrics, modules, ssh, systems, tasks, vault, watch
 
 PREFIX = "os:"
 STALE = 5                       # so viele verpasste Abfragen, bis ein Stand als veraltet gilt
@@ -37,6 +37,7 @@ SCRIPT_VERSION = script_version()
 PFLEGEN_VERSION = script_version("maschinist-pflegen.sh")
 FULL_SINCE = 2                  # ab dieser Fassung kennt maschinist-pflegen den vollständigen Lauf
 CLEAN_SINCE = 3                 # ab dieser räumt es nach jedem Lauf auf und kann Pakete sperren
+RESTART_SINCE = 4               # ab dieser startet es fehlgeschlagene Dienste neu
 
 
 # --------------------------------------------------------------------------- #
@@ -137,22 +138,29 @@ def parse_updates(text):
             "held": held, "unused": unused}
 
 
-def split_disks(disks):
+def split_disks(disks, warn=DISK_WARN):
     """Teilt die Platten für die Anzeige: (immer zu sehen, eingeklappt).
 
     Nennt der Server seine ZFS-Pools, stehen die Dateisysteme darin – bei Proxmox je Container eines – eingeklappt da:
     Wie voll es ist, sagt der Pool. Ein Dateisystem, das selbst fast voll ist, bleibt aber immer zu sehen."""
     pools = any(d["type"] == "zpool" for d in disks)
-    more = [d for d in disks if pools and d["type"] == "zfs" and d["percent"] < DISK_WARN]
+    more = [d for d in disks if pools and d["type"] == "zfs" and d["percent"] < warn]
     return [d for d in disks if d not in more], more
 
 
-def level_of(data):
+def level_of(data, limits=None):
     """Wie es dem Server geht, soweit die Lesung es zeigt: ('ok' | 'warning' | 'critical', [Gründe]).
-    Regeln mit eigenen Schwellen und Meldungen kommen mit dem Watchdog für Betriebssysteme (Etappe E10)."""
-    full = [d for d in data.get("disks", []) if d["percent"] >= DISK_WARN]
+    ``limits``: die Schwellen aus den Einstellungen (``watch.limits``); ohne sie gelten die Vorgaben."""
+    limits = limits or watch.LIMITS
+    full = [d for d in data.get("disks", []) if d["percent"] >= limits["disk_warn"]]
     reasons = ["{} {:.0f} %".format(d["mount"], d["percent"]) for d in full] + list(data.get("failed", []))
-    if any(d["percent"] >= DISK_CRIT for d in full):
+    memory = data.get("mem", {}).get("percent")
+    if limits["mem_warn"] and memory is not None and memory >= limits["mem_warn"]:
+        reasons.append("RAM {:.0f} %".format(memory))
+    load, cpus = (data.get("load") or [None, None])[1:2], data.get("os", {}).get("cpus") or 1
+    if limits["load_warn"] and load and load[0] is not None and load[0] / cpus >= limits["load_warn"]:
+        reasons.append("Load {:.1f} ({} CPU)".format(load[0], cpus))
+    if any(d["percent"] >= limits["disk_crit"] for d in full):
         return "critical", reasons
     return ("warning", reasons) if reasons else ("ok", [])
 
@@ -170,6 +178,7 @@ def _failed(conn, system_id, text, cause=""):
     """Hält fest, dass die Abfrage gescheitert ist – und woran. Die letzte gelungene Lesung bleibt stehen."""
     conn.execute("INSERT INTO host_state (system_id, ok, error, cause) VALUES (?, 0, ?, ?) ON CONFLICT(system_id) DO UPDATE SET "
                  "checked_at=datetime('now'), ok=0, error=excluded.error, cause=excluded.cause", (system_id, str(text)[:500], cause))
+    watch.evaluate_host(conn, state(conn, system_id))
     return False
 
 
@@ -232,6 +241,10 @@ def poll(system_id, force=False):
             _disk_slot[system_id] = slot
             if updates is not None:
                 conn.execute("UPDATE host_state SET updates=?, updates_at=datetime('now') WHERE system_id=?", (json.dumps(updates), system_id))
+            watch.evaluate_host(conn, state(conn, system_id))
+        if not force:                       # nur bei der Abfrage nach der Uhr – nicht, wenn jemand «Jetzt abfragen» drückt
+            from . import heal              # hier, weil heal seinerseits dieses Modul braucht
+            heal.services(system_id)
         return True
     finally:
         with _lock:
@@ -253,20 +266,21 @@ if config.SSH_SECONDS > 0:
 def forget(conn, system_id):
     """Der Zugang ist weg: Der Stand gilt nicht mehr. Die Messwerte bleiben als Verlauf."""
     conn.execute("DELETE FROM host_state WHERE system_id=?", (system_id,))
+    watch.close_kinds(conn, system_id, list(watch.HOST_KINDS))
 
 
 # --------------------------------------------------------------------------- #
 # Für die Seiten
 # --------------------------------------------------------------------------- #
 
-SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.address AS ssh_address, a.port AS ssh_port, "
+SELECT = ("SELECT s.id, s.name, s.address, s.group_id, s.auto_restart, g.name AS group_name, a.address AS ssh_address, a.port AS ssh_port, "
           "a.username AS ssh_user, a.options AS access_options, h.checked_at, h.ok, h.error, h.cause, h.data, h.read_at, h.updates, "
           "h.updates_at, strftime('%s','now') - strftime('%s', h.checked_at) AS age "
           "FROM systems s JOIN accesses a ON a.system_id=s.id AND a.kind='ssh' "
           "LEFT JOIN system_groups g ON g.id=s.group_id LEFT JOIN host_state h ON h.system_id=s.id ")
 
 
-def _shape(row):
+def _shape(row, limits=None):
     data = json.loads(row.pop("data") or "{}")
     updates = json.loads(row.pop("updates") or "{}")
     row["confirmed"] = bool(json.loads(row.pop("access_options") or "{}").get("host_key"))
@@ -286,6 +300,7 @@ def _shape(row):
     # der Server hat das Einspielen freigegeben (sagt die letzte Lesung) und nennt einen Paketverwalter, den Maschinist kennt
     pflegen = int(data.get("os", {}).get("pflegen") or 0) if data else 0
     row["can_update"], row["can_full"], row["can_clean"] = pflegen >= 1, pflegen >= FULL_SINCE, pflegen >= CLEAN_SINCE
+    row["can_restart"] = pflegen >= RESTART_SINCE
     row["pflegen_old"] = 1 <= pflegen < PFLEGEN_VERSION
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > max(config.SSH_SECONDS, 60) * STALE
     row["reasons"] = []
@@ -296,18 +311,18 @@ def _shape(row):
     elif not row["ok"]:
         row["level"] = "denied" if row["paused"] else "down"
     else:
-        row["level"], row["reasons"] = level_of(data)
+        row["level"], row["reasons"] = level_of(data, limits)
     return row
 
 
 def overview(conn):
-    rows = db.all_(conn, SELECT + "ORDER BY g.sort IS NULL, g.sort, g.name COLLATE NOCASE, s.name COLLATE NOCASE")
-    return [_shape(r) for r in rows]
+    rows, limits = db.all_(conn, SELECT + "ORDER BY g.sort IS NULL, g.sort, g.name COLLATE NOCASE, s.name COLLATE NOCASE"), watch.limits(conn)
+    return [_shape(r, limits) for r in rows]
 
 
 def state(conn, system_id):
     row = db.one(conn, SELECT + "WHERE s.id=?", (system_id,))
-    return _shape(row) if row else None
+    return _shape(row, watch.limits(conn)) if row else None
 
 
 def counts(conn):

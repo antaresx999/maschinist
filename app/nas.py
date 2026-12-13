@@ -9,6 +9,7 @@ Maschinist urteilt nicht selbst über Platten und Pools: Es übernimmt das Urtei
 Die Nummern stammen aus der «Synology DiskStation MIB Guide».
 """
 import json
+import re
 import threading
 import time
 
@@ -38,6 +39,8 @@ HEALTH_WARN, HEALTH_BAD = (2,), (3, 4)      # Warnung; kritisch, fällt aus
 RAID_BAD = (11, 12)             # beeinträchtigt (eine Platte fehlt), abgestürzt
 RAID_WARN = (2,)                # wird repariert
 RAID_NAMED = (1, 2, 7, 8, 11, 12, 13)       # Zustände mit eigenem Text; alle anderen heissen «in Arbeit»
+VOLUME = re.compile(r"/volume\d+")          # ein Volume selbst – nicht die Ordner, die Synology darunter noch einmal einblendet
+RAID_VOLUME = re.compile(r"volume \d+", re.I)       # in der Tabelle der Speicherpools führt Synology auch die Volumes
 
 _lock = threading.Lock()
 _busy = set()
@@ -100,11 +103,13 @@ def shape(system, syno, load, memory, cpu, storage, uptime=()):
     for index in sorted(pools.get("2", {}), key=lambda i: int(i) if i.isdigit() else 0):
         get = lambda column: pools.get(column, {}).get(index)      # noqa: E731
         total, free = _kib(get("5")), _kib(get("4"))
-        data["pools"].append({"name": str(get("2") or ""), "status": _int(get("3")), "total": total, "free": free,
+        name = str(get("2") or "")
+        data["pools"].append({"name": name, "kind": "volume" if RAID_VOLUME.fullmatch(name) else "pool", "status": _int(get("3")),
+                              "total": total, "free": free,
                               "percent": round(100 * (total - free) / total, 1) if total and free is not None else None})
     files = _table(storage, STORAGE)
     names = files.get("3", {})
-    wanted = [i for i, name in names.items() if str(name).startswith("/volume")]            # Synology: nur die Volumes
+    wanted = [i for i, name in names.items() if VOLUME.fullmatch(str(name))]                # Synology: nur die Volumes selbst
     if not wanted:
         wanted = [i for i, name in names.items() if str(name).startswith("/") and not str(name).startswith(("/dev", "/proc", "/sys", "/run"))
                   and str(files.get("2", {}).get(i, "")).lstrip(".") == FIXED_DISK]
@@ -130,11 +135,14 @@ def shape(system, syno, load, memory, cpu, storage, uptime=()):
 
 def interfaces(names, macs, ups):
     """Netzwerkkarten mit Hardware-Adresse: [{"name", "mac", "up"}] – ohne die, die nur im Gerät selbst bestehen."""
-    found = []
-    for oid, name in names:
+    found, seen = [], set()
+    for oid, name in sorted(names, key=lambda row: (str(row[1]).startswith("ovs"), str(row[1]))):       # die Karte selbst vor ihrer Brücke
         index = oid.rsplit(".", 1)[1]
         mac = wol.clean_mac(str(dict(macs).get("{}.{}".format(IF_MAC, index)) or ""))
-        if mac and not str(name).startswith(("lo", "docker", "veth", "sit", "tun", "tap", "virbr")):
+        # ohne das, was nur im Gerät selbst besteht – und jede Hardware-Adresse einmal: Eine Synology mit Open vSwitch
+        # nennt jede Karte ein zweites Mal als «ovs_…»
+        if mac and mac not in seen and not str(name).startswith(("lo", "docker", "veth", "sit", "tun", "tap", "virbr", "ovs-system")):
+            seen.add(mac)
             found.append({"name": str(name), "mac": mac, "up": dict(ups).get("{}.{}".format(IF_UP, index)) == 1})
     return found
 
@@ -154,8 +162,10 @@ def read(access, secret, secret2="", inventory=False):
     return data, cards
 
 
-def reasons_of(data):
-    """Was das Gerät an sich bemängelt: [(Schwere, Schlüssel, Angaben)] – die Texte dazu stehen unter ``nas.reason_…``."""
+def reasons_of(data, limits=None):
+    """Was das Gerät an sich bemängelt: [(Schwere, Schlüssel, Angaben)] – die Texte dazu stehen unter ``nas.reason_…``.
+    ``limits``: die Schwellen für die Belegung (``watch.limits``); ohne sie gelten die Vorgaben."""
+    warn, crit = (limits or watch.LIMITS)["disk_warn"], (limits or watch.LIMITS)["disk_crit"]
     found, status = [], data.get("status", {})
     if status.get("system") == 2:
         found.append(("critical", "system", {}))
@@ -178,14 +188,14 @@ def reasons_of(data):
         elif disk["health"] in HEALTH_WARN:
             found.append(("warning", "health", {"name": disk["name"], "state": disk["health"]}))
     for volume in data.get("volumes", []):
-        if volume["percent"] >= VOLUME_WARN:
-            found.append(("critical" if volume["percent"] >= VOLUME_CRIT else "warning", "volume",
+        if volume["percent"] >= warn:
+            found.append(("critical" if volume["percent"] >= crit else "warning", "volume",
                           {"name": volume["mount"], "percent": round(volume["percent"])}))
     return found
 
 
-def level_of(data):
-    found = reasons_of(data)
+def level_of(data, limits=None):
+    found = reasons_of(data, limits)
     return ("critical" if any(r[0] == "critical" for r in found) else "warning" if found else "ok"), found
 
 
@@ -343,7 +353,7 @@ SELECT = ("SELECT s.id, s.name, s.address, s.group_id, g.name AS group_name, a.a
           "LEFT JOIN system_groups g ON g.id=s.group_id LEFT JOIN snmp_state n ON n.system_id=s.id ")
 
 
-def _shape(row):
+def _shape(row, limits=None):
     data = json.loads(row.pop("data") or "{}")
     options = json.loads(row.pop("access_options") or "{}")
     row["data"], row["read"] = data, bool(data)
@@ -358,18 +368,18 @@ def _shape(row):
     elif not row["ok"]:
         row["level"] = "denied" if row["paused"] else "down"
     else:
-        row["level"], row["reasons"] = level_of(data)
+        row["level"], row["reasons"] = level_of(data, limits)
     return row
 
 
 def overview(conn):
-    rows = db.all_(conn, SELECT + "ORDER BY g.sort IS NULL, g.sort, g.name COLLATE NOCASE, s.name COLLATE NOCASE")
-    return [_shape(r) for r in rows]
+    rows, limits = db.all_(conn, SELECT + "ORDER BY g.sort IS NULL, g.sort, g.name COLLATE NOCASE, s.name COLLATE NOCASE"), watch.limits(conn)
+    return [_shape(r, limits) for r in rows]
 
 
 def state(conn, system_id):
     row = db.one(conn, SELECT + "WHERE s.id=?", (system_id,))
-    return _shape(row) if row else None
+    return _shape(row, watch.limits(conn)) if row else None
 
 
 def counts(conn):

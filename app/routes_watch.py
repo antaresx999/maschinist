@@ -34,6 +34,7 @@ def incidents_page(request: Request):
 def _page(request, status=200, **extra):
     with db.get() as conn:
         ctx = {"channels": notify.channels(conn), "rules": watch.rules(conn), "st": notify.settings(conn),
+               "limits": watch.limits(conn), "beat": watch.heartbeat(conn),
                "waiting": notify.waiting(conn), "quiet_now": notify.quiet(conn), "SEVERITIES": watch.SEVERITIES, "max_tries": notify.MAX_TRIES}
     ctx.update(extra)
     return render(request, "admin_meldungen.html", ctx, status=status)
@@ -61,10 +62,34 @@ async def notify_change(request: Request):
                 notify.save_settings(conn, form)
                 audit.record(conn, "notify_settings", who=admin, ip=client_ip(request))
                 flash(request, "ntf.settings_saved")
+            elif action == "limits":
+                saved = watch.save_limits(conn, form)
+                audit.record(conn, "watch_limits", who=admin, ip=client_ip(request),
+                             detail=", ".join("{}={}".format(k, v) for k, v in saved.items()))
+                flash(request, "watch.limits_saved")
+                return back(HERE + "#schwellen")
+            elif action == "heartbeat":
+                watch.save_heartbeat(conn, form)
+                audit.record(conn, "watch_heartbeat", who=admin, ip=client_ip(request),
+                             detail="ein" if str(form.get("heartbeat_url") or "").strip() else "aus")
+                flash(request, "watch.heartbeat_saved")
+                return back(HERE + "#lebenszeichen")
+            elif action == "heartbeat_test":
+                pass            # der Aufruf selbst geht ohne offene Verbindung zur Datenbank hinaus
             else:
                 raise HTTPException(400, "error.400")
     except notify.Invalid as exc:
         flash(request, exc.key, "error", **exc.kw)
+        return back(HERE + {"limits": "#schwellen", "heartbeat": "#lebenszeichen"}.get(action, ""))
+    if action == "heartbeat_test":
+        went = watch.beat(force=True)
+        with db.get() as conn:
+            found = watch.heartbeat(conn)
+        if went:
+            flash(request, "watch.heartbeat_ok")
+        else:
+            flash(request, "watch.heartbeat_failed", "error", reason=found["error"] or tr(request, "watch.heartbeat_off"))
+        return back(HERE + "#lebenszeichen")
     return back()
 
 

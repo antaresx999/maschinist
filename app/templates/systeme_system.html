@@ -92,10 +92,28 @@
 {% endif %}
 {% else %}<p class="muted">{{ t('host.no_disks') }}</p>{% endif %}
 
-<div class="section-row"><h2>{{ t('host.failed') }}</h2></div>
+<div class="section-row" id="dienste"><h2>{{ t('host.failed') }}</h2></div>
 {% if d.failed %}
-<div class="card"><ul class="plain-list">{% for unit in d.failed %}<li class="mono">{{ unit }}</li>{% endfor %}</ul></div>
+<div class="card table-card"><table class="table"><tbody>
+  {% for unit in d.failed %}
+  <tr><td class="mono">{{ unit }}</td>
+    <td class="row-actions">{% if can_write and entry.can_restart and unit_ok(unit) %}<form method="post" action="/systeme/{{ entry.id }}/dienst"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="unit" value="{{ unit }}"><button class="btn sm">{{ t('heal.restart') }}</button></form>{% endif %}</td></tr>
+  {% endfor %}
+</tbody></table></div>
+{% if can_write and entry.can_update and not entry.can_restart %}<p class="hint">{{ t('heal.old') }}</p>{% endif %}
 {% else %}<p class="muted">{{ t('host.no_failed') }}</p>{% endif %}
+{% if entry.auto_restart %}<p class="hint">{{ t('heal.auto_on', max=HEAL_DAY) }}{% if not entry.can_restart %} {{ t('heal.auto_blocked') }}{% endif %}</p>{% endif %}
+{% if healed %}
+<details class="fold"><summary>{{ t('heal.recent') }}</summary>
+  <table class="table"><tbody>
+    {% for h in healed %}
+    <tr><td class="nowrap">{{ h.at|dt }}</td><td class="mono">{{ h.key }}</td>
+      <td><span class="tag {{ 'state-new' if h.ok == 1 else 'state-error' if h.ok == 0 else '' }}">{{ t('heal.ok') if h.ok == 1 else t('heal.failed') if h.ok == 0 else '…' }}</span></td>
+      <td class="sub">{{ h.detail }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+</details>
+{% endif %}
 
 <div class="section-row" id="updates"><h2>{{ t('host.updates') }}{% if entry.updates_at %} <span class="tag {{ 'grey' if not entry.n_updates }}">{{ entry.n_updates }}</span>{% if entry.n_security %} <span class="tag level-warning">{{ t('host.security_n', n=entry.n_security) }}</span>{% endif %}{% endif %}</h2></div>
 {% if not entry.updates_at %}

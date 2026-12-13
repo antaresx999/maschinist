@@ -19,7 +19,7 @@ import sys
 
 USER, AUTH, PRIV = "maschinist", "Passwort-Lesen 1", 'Schluessel "Zwei" 2'      # erfunden; was der nachgestellte Dienst erwartet
 SYNO = "1.3.6.1.4.1.6574"
-MAC1, MAC2 = "02 00 5E 00 53 01", "02 00 5E 00 53 02"
+MAC1, MAC2, MAC3 = "02 00 5E 00 53 01", "02 00 5E 00 53 02", "0A 00 5E 00 53 77"
 
 
 def values(env):
@@ -30,14 +30,24 @@ def values(env):
         ("1.3.6.1.2.1.1.3.0", "Timeticks", 123456),
         ("1.3.6.1.2.1.1.5.0", "STRING", "muster-nas"),
         ("1.3.6.1.2.1.25.1.1.0", "Timeticks", 864000000),
-        ("1.3.6.1.2.1.2.2.1.2.1", "STRING", "lo"), ("1.3.6.1.2.1.2.2.1.2.2", "STRING", "eth0"), ("1.3.6.1.2.1.2.2.1.2.3", "STRING", "eth1"),
-        ("1.3.6.1.2.1.2.2.1.6.1", "STRING", ""), ("1.3.6.1.2.1.2.2.1.6.2", "Hex", MAC1), ("1.3.6.1.2.1.2.2.1.6.3", "Hex", MAC2),
-        ("1.3.6.1.2.1.2.2.1.8.1", "INTEGER", 1), ("1.3.6.1.2.1.2.2.1.8.2", "INTEGER", 1), ("1.3.6.1.2.1.2.2.1.8.3", "INTEGER", 2),
+        # wie eine Synology mit Open vSwitch: Jede Karte steht ein zweites Mal als «ovs_…» da, dazu eine Brücke ohne Karte
+        ("1.3.6.1.2.1.2.2.1.2.1", "STRING", "lo"), ("1.3.6.1.2.1.2.2.1.2.2", "STRING", "eth1"), ("1.3.6.1.2.1.2.2.1.2.3", "STRING", "eth0"),
+        ("1.3.6.1.2.1.2.2.1.2.4", "STRING", "ovs-system"), ("1.3.6.1.2.1.2.2.1.2.5", "STRING", "ovs_eth0"), ("1.3.6.1.2.1.2.2.1.2.6", "STRING", "ovs_eth1"),
+        ("1.3.6.1.2.1.2.2.1.6.1", "STRING", ""), ("1.3.6.1.2.1.2.2.1.6.2", "Hex", MAC2), ("1.3.6.1.2.1.2.2.1.6.3", "Hex", MAC1),
+        ("1.3.6.1.2.1.2.2.1.6.4", "Hex", MAC3), ("1.3.6.1.2.1.2.2.1.6.5", "Hex", MAC1), ("1.3.6.1.2.1.2.2.1.6.6", "Hex", MAC2),
+        ("1.3.6.1.2.1.2.2.1.8.1", "INTEGER", 1), ("1.3.6.1.2.1.2.2.1.8.2", "INTEGER", 2), ("1.3.6.1.2.1.2.2.1.8.3", "INTEGER", 1),
+        ("1.3.6.1.2.1.2.2.1.8.4", "INTEGER", 2), ("1.3.6.1.2.1.2.2.1.8.5", "INTEGER", 1), ("1.3.6.1.2.1.2.2.1.8.6", "INTEGER", 2),
+        # unter dem Volume blendet Synology Ordner ein zweites Mal ein (für Container): dieselbe Grösse, kein eigenes Volume
         ("1.3.6.1.2.1.25.2.3.1.2.31", "OID", ".1.3.6.1.2.1.25.2.1.4"), ("1.3.6.1.2.1.25.2.3.1.2.51", "OID", ".1.3.6.1.2.1.25.2.1.4"),
+        ("1.3.6.1.2.1.25.2.3.1.2.52", "OID", ".1.3.6.1.2.1.25.2.1.4"), ("1.3.6.1.2.1.25.2.3.1.2.53", "OID", ".1.3.6.1.2.1.25.2.1.4"),
         ("1.3.6.1.2.1.25.2.3.1.3.31", "STRING", "/"), ("1.3.6.1.2.1.25.2.3.1.3.51", "STRING", "/volume1"),
+        ("1.3.6.1.2.1.25.2.3.1.3.52", "STRING", "/volume1/@behaelter"), ("1.3.6.1.2.1.25.2.3.1.3.53", "STRING", "/volume1/@anwendungen/alle_freigaben/ablage"),
         ("1.3.6.1.2.1.25.2.3.1.4.31", "INTEGER", 4096), ("1.3.6.1.2.1.25.2.3.1.4.51", "INTEGER", 4096),
+        ("1.3.6.1.2.1.25.2.3.1.4.52", "INTEGER", 4096), ("1.3.6.1.2.1.25.2.3.1.4.53", "INTEGER", 4096),
         ("1.3.6.1.2.1.25.2.3.1.5.31", "INTEGER", 2000000), ("1.3.6.1.2.1.25.2.3.1.5.51", "INTEGER", 1000000000),
+        ("1.3.6.1.2.1.25.2.3.1.5.52", "INTEGER", 1000000000), ("1.3.6.1.2.1.25.2.3.1.5.53", "INTEGER", 1000000000),
         ("1.3.6.1.2.1.25.2.3.1.6.31", "INTEGER", 500000), ("1.3.6.1.2.1.25.2.3.1.6.51", "INTEGER", 950000000 if full else 400000000),
+        ("1.3.6.1.2.1.25.2.3.1.6.52", "INTEGER", 950000000 if full else 400000000), ("1.3.6.1.2.1.25.2.3.1.6.53", "INTEGER", 950000000 if full else 400000000),
         ("1.3.6.1.4.1.2021.4.3.0", "INTEGER", 4194304), ("1.3.6.1.4.1.2021.4.4.0", "INTEGER", 4194304),
         ("1.3.6.1.4.1.2021.4.5.0", "INTEGER", 33554432), ("1.3.6.1.4.1.2021.4.6.0", "INTEGER", 2097152),
         ("1.3.6.1.4.1.2021.4.14.0", "INTEGER", 1048576), ("1.3.6.1.4.1.2021.4.15.0", "INTEGER", 22020096),
@@ -63,9 +73,17 @@ def values(env):
                  (SYNO + ".2.1.1.9.{}".format(index), "Gauge32", 0),
                  (SYNO + ".2.1.1.11.{}".format(index), "INTEGER", -1),
                  (SYNO + ".2.1.1.13.{}".format(index), "INTEGER", health)]
-    rows += [(SYNO + ".3.1.1.2.0", "STRING", "Storage Pool 1"), (SYNO + ".3.1.1.3.0", "INTEGER", 11 if degraded else 1),
-             (SYNO + ".3.1.1.4.0", "Counter64", 2199023255552), (SYNO + ".3.1.1.5.0", "Counter64", 43980465111040),
-             (SYNO + ".3.1.1.6.0", "INTEGER", 0)]
+    # eine SSD: Sie nennt ihre restliche Lebensdauer und keine fehlerhaften Sektoren
+    rows += [(SYNO + ".2.1.1.2.4", "STRING", "M.2 Drive 1"), (SYNO + ".2.1.1.3.4", "STRING", "MUSTER-NVME800G"), (SYNO + ".2.1.1.4.4", "STRING", "SSD"),
+             (SYNO + ".2.1.1.5.4", "INTEGER", 1), (SYNO + ".2.1.1.6.4", "INTEGER", 44), (SYNO + ".2.1.1.9.4", "INTEGER", -1),
+             (SYNO + ".2.1.1.11.4", "INTEGER", 75), (SYNO + ".2.1.1.13.4", "INTEGER", 1)]
+    # in dieser Tabelle führt Synology das Volume und den Speicherpool, auf dem es liegt
+    rows += [(SYNO + ".3.1.1.2.0", "STRING", "Volume 1"), (SYNO + ".3.1.1.3.0", "INTEGER", 1),
+             (SYNO + ".3.1.1.4.0", "Counter64", 2457600000000), (SYNO + ".3.1.1.5.0", "Counter64", 4096000000000),
+             (SYNO + ".3.1.1.6.0", "INTEGER", 0),
+             (SYNO + ".3.1.1.2.1", "STRING", "Storage Pool 1"), (SYNO + ".3.1.1.3.1", "INTEGER", 11 if degraded else 1),
+             (SYNO + ".3.1.1.4.1", "Counter64", 2199023255552), (SYNO + ".3.1.1.5.1", "Counter64", 43980465111040),
+             (SYNO + ".3.1.1.6.1", "INTEGER", 0)]
     return rows
 
 

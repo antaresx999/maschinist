@@ -51,6 +51,38 @@
   <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
 </form>
 
+<form class="card" method="post" action="/admin/meldungen" id="schwellen">
+  <h2>{{ t('watch.limits') }}</h2>
+  <p class="muted">{{ t('watch.limits_text') }}</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="limits">
+  <div class="row4">
+    <label>{{ t('watch.limit_disk_warn') }}<input type="number" name="disk_warn" min="50" max="99" required value="{{ limits.disk_warn }}"></label>
+    <label>{{ t('watch.limit_disk_crit') }}<input type="number" name="disk_crit" min="51" max="100" required value="{{ limits.disk_crit }}"></label>
+    <label>{{ t('watch.limit_mem_warn') }}<input type="number" name="mem_warn" min="0" max="100" value="{{ limits.mem_warn or '' }}" placeholder="{{ t('watch.limit_off') }}"></label>
+    <label>{{ t('watch.limit_load_warn') }}<input name="load_warn" inputmode="decimal" maxlength="6" value="{{ limits.load_warn or '' }}" placeholder="{{ t('watch.limit_off') }}"></label>
+  </div>
+  <p class="hint">{{ t('watch.limits_hint') }}</p>
+  <div class="actions"><button class="btn primary">{{ t('account.save') }}</button></div>
+</form>
+
+<div class="card" id="lebenszeichen">
+  <h2>{{ t('watch.heartbeat') }} {% if beat.url %}{% if beat.at and not beat.error %}<span class="tag state-new">{{ t('watch.heartbeat_good') }}</span>{% elif beat.at %}<span class="tag state-error">{{ t('watch.heartbeat_bad') }}</span>{% endif %}{% else %}<span class="tag grey">{{ t('watch.heartbeat_off') }}</span>{% endif %}</h2>
+  <p class="muted">{{ t('watch.heartbeat_text') }}</p>
+  <form method="post" action="/admin/meldungen">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="heartbeat">
+    <div class="row3">
+      <label>{{ t('watch.heartbeat_url') }}<input name="heartbeat_url" value="{{ beat.url }}" maxlength="500" placeholder="https://…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('watch.heartbeat_minutes') }}<input type="number" name="heartbeat_minutes" min="1" max="1440" value="{{ beat.minutes }}"></label>
+      <button class="btn primary">{{ t('account.save') }}</button>
+    </div>
+  </form>
+  {% if beat.url %}
+  <p class="hint">{% if beat.at %}{{ t('watch.heartbeat_last', when=beat.at|dt) }}{% if beat.error %} <span class="warn">{{ beat.error }}</span>{% endif %}{% else %}{{ t('watch.heartbeat_never') }}{% endif %}</p>
+  <form class="actions left" method="post" action="/admin/meldungen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="heartbeat_test"><button class="btn">{{ t('watch.heartbeat_test') }}</button></form>
+  {% endif %}
+  <p class="hint">{{ t('watch.heartbeat_hint') }}</p>
+</div>
+
 <form class="card" method="post" action="/admin/meldungen" id="zeiten">
   <h2>{{ t('ntf.times') }}{% if quiet_now %} <span class="tag grey">{{ t('ntf.quiet_now') }}</span>{% endif %}</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="settings">

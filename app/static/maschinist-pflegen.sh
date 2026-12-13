@@ -11,6 +11,8 @@
 #                                  läuft, auch wenn die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
 #   sperren <Paket>                ein Paket von Updates ausnehmen (apt-mark hold)
 #   entsperren <Paket>             es wieder zulassen (apt-mark unhold)
+#   dienst <Name>.service          einen Dienst neu starten – nur, wenn er fehlgeschlagen ist. Einen laufenden Dienst
+#                                  startet dieses Programm nicht neu und hält es nicht an.
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
 #   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
 #
@@ -25,7 +27,7 @@
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=3
+VERSION=4
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -55,6 +57,10 @@ case "$#:$verb" in
     2:sperren|2:entsperren)
         case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
         [ "${#arg}" -le 100 ] || deny ;;
+    2:dienst)
+        case "$arg" in *.service) ;; *) deny ;; esac
+        case "$arg" in [!A-Za-z0-9]*|*[!A-Za-z0-9@_.:-]*) deny ;; esac
+        [ "${#arg}" -le 200 ] || deny ;;
     2:stand)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny ;;
@@ -63,6 +69,22 @@ case "$#:$verb" in
         case "$3" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
     *) deny ;;
 esac
+
+if [ "$verb" = dienst ]; then
+    if ! systemctl is-failed --quiet "$arg"; then
+        echo "maschinist-pflegen: Der Dienst $arg ist nicht fehlgeschlagen – nichts getan." >&2
+        exit 66
+    fi
+    systemctl reset-failed "$arg" 2>/dev/null
+    out=$(systemctl restart "$arg" 2>&1)
+    rc=$?
+    echo "rueckgabe=$rc"
+    echo "zustand=$(systemctl is-active "$arg" 2>/dev/null)"
+    echo "[ausgabe]"
+    printf '%s\n' "$out"
+    echo "[ende]"
+    exit 0
+fi
 
 if ! command -v apt-get >/dev/null 2>&1 && [ "$verb" != stand ] && [ "$verb" != neustart ]; then
     echo "maschinist-pflegen: Auf diesem Server gibt es kein apt." >&2

@@ -82,10 +82,10 @@
 {% if d.pools %}
 <div class="section-row"><h2>{{ t('nas.pools') }}</h2></div>
 <div class="card table-card"><table class="table">
-  <thead><tr><th>{{ t('plan.name') }}</th><th>{{ t('nas.state') }}</th><th class="num">{{ t('host.size') }}</th><th class="num">{{ t('host.free') }}</th><th class="num">{{ t('nas.assigned') }}</th></tr></thead>
+  <thead><tr><th>{{ t('plan.name') }}</th><th>{{ t('nas.state') }}</th><th class="num">{{ t('host.size') }}</th><th class="num">{{ t('host.free') }}</th><th class="num">{{ t('nas.taken') }}</th></tr></thead>
   <tbody>
   {% for p in d.pools %}
-  <tr><td><b>{{ p.name }}</b></td>
+  <tr><td><b>{{ p.name }}</b> <span class="tag grey">{{ t('nas.kind_' ~ (p.kind or 'pool')) }}</span></td>
     <td><span class="tag level-{{ 'critical' if p.status in (11, 12) else 'warning' if p.status != 1 else 'ok' }}">{{ t(raid_key(p.status), n=p.status) }}</span></td>
     <td class="num">{{ size(p.total) }}</td><td class="num">{{ size(p.free) }}</td><td class="num">{{ '%.0f'|format(p.percent) ~ ' %' if p.percent is not none else '–' }}</td></tr>
   {% endfor %}
@@ -117,7 +117,7 @@
     <td>{% if k.status is none %}–{% else %}<span class="tag level-{{ 'critical' if k.status in (4, 5) else 'ok' if k.status == 1 else 'grey' }}">{{ t('nas.disk_' ~ k.status) if 1 <= k.status <= 5 else k.status }}</span>{% endif %}</td>
     <td>{% if k.health is none %}–{% else %}<span class="tag level-{{ 'critical' if k.health in (3, 4) else 'warning' if k.health == 2 else 'ok' }}">{{ t('nas.health_' ~ k.health) if 1 <= k.health <= 4 else k.health }}</span>{% endif %}</td>
     <td class="num">{{ k.temperature ~ ' °C' if k.temperature is not none else '–' }}</td>
-    <td class="num hide-sm">{{ k.bad_sectors if k.bad_sectors is not none else '–' }}</td>
+    <td class="num hide-sm">{{ k.bad_sectors if k.bad_sectors is not none and k.bad_sectors >= 0 else '–' }}</td>
     <td class="num hide-sm">{{ k.remain_life ~ ' %' if k.remain_life is not none and k.remain_life >= 0 else '–' }}</td></tr>
   {% endfor %}
   </tbody>

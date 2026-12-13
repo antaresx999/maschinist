@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, charts, db, hosts, metrics, modules, nas, ssh, tasks, updates
+from . import audit, charts, db, heal, hosts, metrics, modules, nas, ssh, tasks, updates, watch
 from .security import require_csrf
 from .web import client_ip, flash, render, require_module, tr
 
@@ -38,9 +38,9 @@ def known_metrics(conn, system_id):
 def overview(request: Request):
     require_module(request, "systeme")
     with db.get() as conn:
-        entries, devices = hosts.overview(conn), nas.overview(conn)
+        entries, devices, limits = hosts.overview(conn), nas.overview(conn), watch.limits(conn)
     return render(request, "systeme.html", {"entries": entries, "devices": devices, "size": size, "duration": duration,
-                                            "DISK_WARN": hosts.DISK_WARN, "DISK_CRIT": hosts.DISK_CRIT})
+                                            "DISK_WARN": limits["disk_warn"], "DISK_CRIT": limits["disk_crit"]})
 
 
 @router.get("/{system_id}")
@@ -50,19 +50,19 @@ def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
         entry = hosts.state(conn, system_id)
         if not entry:
             raise HTTPException(404, "error.404")
-        runs = updates.recent(conn, system_id)
+        runs, limits, healed = updates.recent(conn, system_id), watch.limits(conn), heal.recent(conn, system_id, 5)
         known = known_metrics(conn, system_id)
         metric = wert if wert in known else (known[0] if known else "")
         span = zeit if zeit in metrics.RANGES else metrics.DEFAULT_RANGE
         now = int(time.time())
         points = metrics.series(conn, system_id, hosts.PREFIX + metric, span, now) if metric else []
-    marks = [(hosts.DISK_WARN, "warn"), (hosts.DISK_CRIT, "crit")] if metric.startswith("disk:") else ()
+    marks = [(limits["disk_warn"], "warn"), (limits["disk_crit"], "crit")] if metric.startswith("disk:") else ()
     chart = charts.line(points, now - metrics.RANGES[span][0], now, marks, metric, floor=0)
     return render(request, "systeme_system.html", {
         "entry": entry, "known": known, "metric": metric, "span": span, "ranges": list(metrics.RANGES), "chart": chart,
-        "n_points": len(points), "size": size, "duration": duration, "DISK_WARN": hosts.DISK_WARN, "DISK_CRIT": hosts.DISK_CRIT,
+        "n_points": len(points), "size": size, "duration": duration, "DISK_WARN": limits["disk_warn"], "DISK_CRIT": limits["disk_crit"],
         "lists_age": None if not entry["lists"] else max(int(now - entry["lists"]) // 86400, 0),
-        "disks": hosts.split_disks(entry["data"].get("disks", [])), "runs": runs,
+        "disks": hosts.split_disks(entry["data"].get("disks", []), limits["disk_warn"]), "runs": runs, "healed": healed, "unit_ok": ssh.UNIT.fullmatch, "HEAL_DAY": heal.PER_DAY,
         "can_write": user["rights"]["systeme"] >= modules.WRITE})
 
 
@@ -139,6 +139,31 @@ def _offered(entry, art):
     """Kennt der Server diesen Eingriff? Den vollständigen Lauf und das Aufräumen kennen erst neuere Fassungen seines Programms."""
     return (art in ACTIONS and entry["can_update"] and (art != "voll" or entry["can_full"])
             and (art != "aufraeumen" or entry["can_clean"]))
+
+
+@router.post("/{system_id}/dienst")
+def restart_service(request: Request, system_id: int, unit: str = Form(""), csrf: str = Form("")):
+    """Einen fehlgeschlagenen Dienst neu starten. Der Server tut es nur, wenn der Dienst wirklich fehlgeschlagen ist."""
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    unit = unit.strip()
+    if not entry["can_restart"] or not ssh.UNIT.fullmatch(unit):
+        raise HTTPException(400, "error.400")
+    try:
+        ok, detail = updates.restart_unit(system_id, unit)
+    except updates.NotPossible:
+        raise HTTPException(404, "error.404")
+    except ssh.SshError as exc:
+        ok, detail = False, _why(request, exc)
+    hosts.poll(system_id, force=True)
+    with db.get() as conn:
+        audit.record(conn, "host_service", who=user, system={"id": entry["id"], "name": entry["name"]}, ok=ok,
+                     detail="{}{}".format(unit, ": " + detail if detail and not ok else ""), ip=client_ip(request))
+    if ok:
+        flash(request, "heal.restarted", unit=unit)
+    else:
+        flash(request, "upd.failed", "error", reason=detail or "–")
+    return RedirectResponse("/systeme/{}#dienste".format(system_id), status_code=303)
 
 
 @router.post("/{system_id}/sperre")

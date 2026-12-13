@@ -24,6 +24,8 @@
   <h2 class="section-title">{{ t('sys.watch_title') }}</h2>
   <input type="hidden" name="watch_form" value="1">
   <label class="check"><input type="checkbox" name="watch_ping" value="1"{{ ' checked' if values.watch_ping in (1, '1') }}> {{ t('sys.watch_ping') }}</label>
+  <label class="check"><input type="checkbox" name="auto_restart" value="1"{{ ' checked' if values.auto_restart in (1, '1') }}> {{ t('sys.auto_restart') }}</label>
+  <p class="hint">{{ t('sys.auto_restart_hint') }}</p>
   <div class="row">
     <label>{{ t('sys.watch_ports') }}<input name="watch_ports" value="{{ values.watch_ports or '' }}" autocomplete="off" placeholder="22, 443"></label>
     <label>{{ t('sys.maintenance') }}<input type="datetime-local" name="maintenance_until" value="{{ maintenance if maintenance is defined else (values.maintenance_until or '') }}"></label>

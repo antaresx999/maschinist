@@ -88,7 +88,8 @@ jobs:
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
           for bad in "einspielen rm" "einspielen voll alles" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id' \
-                     "sperren" "sperren -y" "sperren Nano" "sperren nano less" 'sperren nano;id' "entsperren ../nano" "aufraeumen"; do
+                     "sperren" "sperren -y" "sperren Nano" "sperren nano less" 'sperren nano;id' "entsperren ../nano" "aufraeumen" \
+                     "dienst" "dienst ssh" "dienst ssh.timer" "dienst -x.service" 'dienst ssh;id.service' "dienst ../ssh.service"; do
             if ask "$bad"; then echo "angenommen: $bad"; exit 1; fi
           done
           # auch das Programm mit Root-Rechten prüft selbst
@@ -96,8 +97,34 @@ jobs:
           if sudo /usr/local/sbin/maschinist-pflegen stand 1 2; then exit 1; fi
           if sudo /usr/local/sbin/maschinist-pflegen sperren -y; then exit 1; fi
           if sudo /usr/local/sbin/maschinist-pflegen sperren 'nano;id'; then exit 1; fi
+          if sudo /usr/local/sbin/maschinist-pflegen dienst 'ssh;id.service'; then exit 1; fi
+          if sudo /usr/local/sbin/maschinist-pflegen dienst ssh.timer; then exit 1; fi
           # der Benutzer darf mit sudo nichts anderes
           if sudo -u maschinist sudo -n /bin/true; then echo "sudo erlaubt mehr als das eine Programm"; exit 1; fi
+      - name: Fehlgeschlagenen Dienst neu starten
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          # ein Dienst, der scheitert, solange eine Datei fehlt
+          printf '%s\n' '[Unit]' 'Description=Probe fuer Maschinist' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+            "ExecStart=/bin/sh -c 'test -e /run/maschinist-probe-ok'" | sudo tee /etc/systemd/system/maschinist-probe.service > /dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start maschinist-probe.service || true
+          systemctl is-failed maschinist-probe.service
+          ask lesen | sed -n '/^\[failed\]/,/^\[ende\]/p' | grep -qx maschinist-probe.service
+          # solange die Ursache besteht, fällt er beim Neustart wieder um – und das Programm sagt es
+          ask "dienst maschinist-probe.service" | tee dienst1.txt
+          grep -qx 'zustand=failed' dienst1.txt
+          if grep -qx 'rueckgabe=0' dienst1.txt; then echo "ein gescheiterter Neustart gilt als gelungen"; exit 1; fi
+          # ist die Ursache behoben, läuft er danach
+          sudo touch /run/maschinist-probe-ok
+          ask "dienst maschinist-probe.service" | tee dienst2.txt
+          grep -qx 'rueckgabe=0' dienst2.txt
+          grep -qx 'zustand=active' dienst2.txt
+          systemctl is-active maschinist-probe.service
+          # einen Dienst, der läuft, fasst das Programm nicht an
+          if ask "dienst maschinist-probe.service"; then echo "ein laufender Dienst wurde neu gestartet"; exit 1; fi
+          if ask "dienst ssh.service"; then echo "ein laufender Dienst wurde neu gestartet"; exit 1; fi
+          sudo systemctl stop maschinist-probe.service
       - name: Paketlisten neu laden
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -211,6 +238,8 @@ jobs:
           after = hosts.parse_updates(open("danach.txt", encoding="utf-8").read())
           assert after["unused"] == [] and isinstance(found["unused"], list) and isinstance(found["held"], list), after["unused"]
           assert updates.parse_reply(open("sperre.txt", encoding="utf-8").read(), "sperren")[0] == {"rueckgabe": "0"}
+          assert updates.parse_reply(open("dienst2.txt", encoding="utf-8").read(), "dienst")[0] == {"rueckgabe": "0", "zustand": "active"}
+          assert updates.parse_reply(open("dienst1.txt", encoding="utf-8").read(), "dienst")[0]["zustand"] == "failed"
           assert "== Aufräumen" in updates.parse_reply(open("putzen.txt", encoding="utf-8", errors="replace").read(), "stand")[1]
           print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",
                 sum(1 for p in found["packages"] if p["kept"]), "zurück;", len(found["unused"]), "Pakete brauchte niemand mehr")

@@ -197,7 +197,8 @@ und Lüftern, Platten, Speicherpools, Volumes, Auslastung. Beim System gibt es d
 
 ## Störungen und Meldungen
 
-Maschinist prüft jede Minute, ob die BMC antworten und wie es den Servern geht; auf Wunsch auch, ob ein System auf
+Maschinist prüft jede Minute, ob die BMC antworten und wie es den Servern geht – auch den Linux-Servern über SSH
+(antwortet nicht, Platte voll, Dienst fehlgeschlagen) und den Geräten über SNMP; auf Wunsch auch, ob ein System auf
 Ping antwortet und ob seine Ports offen sind (einzustellen beim System). Hält ein schlechter Zustand mehrere
 Messungen in Folge an, entsteht eine **Störung**. «Störungen» zeigt die offenen und die beendeten.
 
@@ -209,9 +210,17 @@ Unter «Meldungen» richten Administratoren ein, wohin Störung und Entwarnung g
 Jeder Kanal hat eine **Probe-Meldung**: Sie geht sofort hinaus und nennt, wenn es nicht klappt, den Grund in den
 Worten des Dienstes. Scheitert später eine Meldung, versucht Maschinist es über gut vier Stunden wieder.
 
-Dazu einstellbar: die Regeln (ein oder aus, nach wie vielen Messungen, wie schwer), eine Ruhezeit, in der nur
-Kritisches hinausgeht, die Wiederholung für kritische Störungen, die andauern, und je System eine Wartung, während
-der keine Meldung hinausgeht.
+Dazu einstellbar: die Regeln (ein oder aus, nach wie vielen Messungen, wie schwer), die Schwellen (ab wann eine
+Platte, der Arbeitsspeicher oder die Last auffällt), eine Ruhezeit, in der nur Kritisches hinausgeht, die
+Wiederholung für kritische Störungen, die andauern, und je System eine Wartung, während der keine Meldung
+hinausgeht.
+
+**Dienste neu starten:** Bei einem fehlgeschlagenen Dienst auf einem Linux-Server gibt es den Knopf «Neu starten».
+Je System lässt sich einschalten, dass Maschinist das von selbst tut – je Dienst höchstens einmal in der Stunde und
+dreimal am Tag, mit Eintrag im Protokoll und Meldung. Andere Eingriffe löst Maschinist nie von selbst aus.
+
+**Lebenszeichen:** Fällt Maschinist selbst aus, meldet niemand etwas. Darum kann es regelmässig eine fremde Adresse
+aufrufen, die Alarm schlägt, wenn der Aufruf ausbleibt – etwa einen «Push»-Monitor in Uptime Kuma.
 
 ## Protokoll und Aufträge
 

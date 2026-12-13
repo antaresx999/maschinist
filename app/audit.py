@@ -12,11 +12,11 @@ ACTIONS = [
     "group_created", "group_saved", "group_deleted",
     "system_created", "system_saved", "system_deleted",
     "access_saved", "access_deleted", "ssh_trusted",
-    "host_lists", "host_update", "host_reboot", "host_hold", "host_unhold", "wol_sent",
+    "host_lists", "host_update", "host_reboot", "host_hold", "host_unhold", "host_service", "host_service_auto", "wol_sent",
     "plan_saved", "plan_deleted", "plan_run",
     "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm", "bmc_fan", "bmc_policy", "bmc_sel_clear",
     "console_open", "console_close", "kvm_open",
-    "watch_rules", "notify_settings", "channel_saved", "channel_deleted", "channel_test",
+    "watch_rules", "watch_limits", "watch_heartbeat", "notify_settings", "channel_saved", "channel_deleted", "channel_test",
     "backup_settings", "backup_host", "backup_init", "backup_run", "backup_secret", "backup_restore",
 ]
 PAGE = 100

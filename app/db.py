@@ -335,10 +335,32 @@ CREATE TABLE snmp_state (
 );
 """
 
+# Schritt 11: Messwerte zu Ordnern entfernen, die keine Volumes sind. Eine Synology blendet Freigaben unterhalb eines
+# Volumes ein zweites Mal ein (etwa für Container); bis 0.14.0 hielt Maschinist jede davon als eigenes Volume fest.
+V11 = """
+DELETE FROM samples WHERE metric LIKE 'nas:vol:/%/%';
+"""
+
+V12 = """
+-- Eingriffe, die Maschinist von selbst ausgelöst hat (zuerst: einen fehlgeschlagenen Dienst neu starten). Daran hängt
+-- die Obergrenze: je Dienst höchstens einmal in der Stunde und dreimal am Tag. auto_restart: je System einzuschalten.
+ALTER TABLE systems ADD COLUMN auto_restart INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE auto_actions (
+    id        INTEGER PRIMARY KEY,
+    system_id INTEGER NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL,
+    key       TEXT NOT NULL DEFAULT '',
+    at        TEXT NOT NULL DEFAULT (datetime('now')),
+    ok        INTEGER,
+    detail    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_auto_actions ON auto_actions(system_id, kind, key, at);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]
 
 
 def connect():

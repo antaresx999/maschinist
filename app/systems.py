@@ -154,13 +154,14 @@ def save_system(conn, system_id, form):
             ports = reach_ports(form.get("watch_ports"))
         except ValueError:
             raise Invalid("sys.err_ports")
-        watching = (1 if form.get("watch_ping") == "1" else 0, ports, utc_from_local(form.get("maintenance_until")))
+        watching = (1 if form.get("watch_ping") == "1" else 0, ports, utc_from_local(form.get("maintenance_until")),
+                    1 if form.get("auto_restart") == "1" else 0)
     if system_id is None:
         system_id = conn.execute("INSERT INTO systems (name, address, group_id, tags, note) VALUES (?,?,?,?,?)", values).lastrowid
     else:
         conn.execute("UPDATE systems SET name=?, address=?, group_id=?, tags=?, note=? WHERE id=?", values + (system_id,))
     if watching:
-        conn.execute("UPDATE systems SET watch_ping=?, watch_ports=?, maintenance_until=? WHERE id=?", watching + (system_id,))
+        conn.execute("UPDATE systems SET watch_ping=?, watch_ports=?, maintenance_until=?, auto_restart=? WHERE id=?", watching + (system_id,))
     return system_id
 
 

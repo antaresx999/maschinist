@@ -131,8 +131,9 @@ def test_echte_programme(tmp_path, monkeypatch):
         assert data["vendor"] == "synology" and data["system"]["name"] == "muster-nas" and data["system"]["model"] == "DS-Muster+"
         assert data["status"] == {"system": 1, "temperature": 41, "power": 1, "fan": 1, "cpu_fan": 1}
         assert [(d["name"], d["status"], d["temperature"], d["health"]) for d in data["disks"]] == [
-            ("Drive 1", 1, 36, 1), ("Drive 2", 1, 37, 1), ("Drive 3", 1, 38, 1), ("Drive 4", 5, 39, 1)]
-        assert data["disks"][0]["model"] == "MUSTER-HDD16T" and data["pools"][0]["name"] == "Storage Pool 1" and data["pools"][0]["status"] == 11
+            ("Drive 1", 1, 36, 1), ("Drive 2", 1, 37, 1), ("Drive 3", 1, 38, 1), ("Drive 4", 5, 39, 1), ("M.2 Drive 1", 1, 44, 1)]
+        assert data["disks"][0]["model"] == "MUSTER-HDD16T" and (data["disks"][4]["bad_sectors"], data["disks"][4]["remain_life"]) == (-1, 75)
+        assert [(p["name"], p["kind"], p["status"]) for p in data["pools"]] == [("Volume 1", "volume", 1), ("Storage Pool 1", "pool", 11)]
         assert isinstance(data["system"]["uptime"], int) and isinstance(cards, list)
         assert [r[1] for r in nas.reasons_of(data)][:2] == ["pool", "disk"]
         # ein falsches Passwort und ein unbekannter Benutzer – in den Worten des echten Programms
@@ -199,11 +200,17 @@ def test_geraet_lesen(admin, clean, calls):
     assert d["system"] == {"name": "muster-nas", "descr": "Linux muster-nas 5.10.55+ #90001 SMP\nmuster x86_64", "uptime": 8640000,
                            "model": "DS-Muster+", "serial": "MUSTER0001", "version": "DSM 7.3-90001", "upgrade": 2}
     assert d["status"] == {"system": 1, "temperature": 41, "power": 1, "fan": 1, "cpu_fan": 1}
-    assert len(d["disks"]) == 4 and d["disks"][2] == {"name": "Drive 3", "model": "MUSTER-HDD16T", "type": "SATA", "status": 1, "temperature": 38,
+    assert len(d["disks"]) == 5 and d["disks"][2] == {"name": "Drive 3", "model": "MUSTER-HDD16T", "type": "SATA", "status": 1, "temperature": 38,
                                                       "bad_sectors": 0, "remain_life": -1, "health": 1}
-    assert d["pools"] == [{"name": "Storage Pool 1", "status": 1, "total": 42949672960, "free": 2147483648, "percent": 95.0}]
-    assert d["volumes"] == [{"mount": "/volume1", "size": 4000000000, "used": 1600000000, "percent": 40.0}]       # ohne die Systempartition
+    assert d["disks"][4] == {"name": "M.2 Drive 1", "model": "MUSTER-NVME800G", "type": "SSD", "status": 1, "temperature": 44,
+                             "bad_sectors": -1, "remain_life": 75, "health": 1}
+    # die Tabelle der Speicherpools führt auch das Volume; ein ganz zugeteilter Pool ist kein Mangel
+    assert d["pools"] == [{"name": "Volume 1", "kind": "volume", "status": 1, "total": 4000000000, "free": 2400000000, "percent": 40.0},
+                          {"name": "Storage Pool 1", "kind": "pool", "status": 1, "total": 42949672960, "free": 2147483648, "percent": 95.0}]
+    # nur das Volume selbst – nicht die Systempartition und nicht die Ordner, die darunter noch einmal eingeblendet sind
+    assert d["volumes"] == [{"mount": "/volume1", "size": 4000000000, "used": 1600000000, "percent": 40.0}]
     assert d["load"] == {"1": 0.52, "5": 0.47, "15": 0.4} and d["cpu"] == 7 and d["mem"]["percent"] == 25.0
+    # jede Karte einmal: ohne ihre Brücke «ovs_…» mit derselben Hardware-Adresse und ohne «ovs-system»
     assert entry["interfaces"] == [{"name": "eth0", "mac": "02:00:5e:00:53:01", "up": True}, {"name": "eth1", "mac": "02:00:5e:00:53:02", "up": False}]
     # eine Runde: jede Abfrage ein Aufruf; die Netzwerkkarten kommen nur beim ersten Mal und dann stündlich
     first = calls.read_text().count("\n")
@@ -213,14 +220,16 @@ def test_geraet_lesen(admin, clean, calls):
     assert "Geräte über SNMP" in html and "DS-Muster+" in html and "/systeme/geraete/{}".format(sid) in html and "41 °C" in html
     html = admin.get("/systeme/geraete/{}".format(sid)).text
     for text in ("DSM 7.3-90001", "MUSTER0001", "100 T 0 h 0 min", "Storage Pool 1", "/volume1", "Drive 4", "MUSTER-HDD16T", "gesund",
-                 "02:00:5e:00:53:01", "Über das Netz wecken", "Speicherpools", "0.52 · 0.47 · 0.40", "40 %"):
+                 "02:00:5e:00:53:01", "Über das Netz wecken", "Speicherpools und Volumes", "0.52 · 0.47 · 0.40", "40 %", "M.2 Drive 1", "75 %",
+                 "kein Mangel"):
         assert text in html, text
     assert "Update verfügbar" not in html and "class=\"notice warn\"" not in html
     # Verlauf: Temperatur, Last, Prozessor, Arbeitsspeicher jede Runde; Volumes und Platten alle fünf Minuten
     with db.get() as conn:
         names = [r[0] for r in conn.execute("SELECT DISTINCT metric FROM samples WHERE system_id=? ORDER BY metric", (sid,))]
-    assert names == ["nas:cpu", "nas:disk:Drive 1", "nas:disk:Drive 2", "nas:disk:Drive 3", "nas:disk:Drive 4", "nas:load", "nas:mem", "nas:temp",
-                     "nas:vol:/volume1"]
+    assert names == ["nas:cpu", "nas:disk:Drive 1", "nas:disk:Drive 2", "nas:disk:Drive 3", "nas:disk:Drive 4", "nas:disk:M.2 Drive 1", "nas:load",
+                     "nas:mem", "nas:temp", "nas:vol:/volume1"]
+    assert "ovs" not in html and "@behaelter" not in admin.get("/systeme/geraete/{}".format(sid)).text
     html = admin.get("/systeme/geraete/{}?wert=vol:/volume1".format(sid)).text
     assert "Belegung /volume1 (%)" in html and "<svg" in html
     r = admin.post("/systeme/geraete/{}".format(sid), data={"csrf": admin.csrf}, follow_redirects=True)
@@ -240,15 +249,15 @@ def test_stoerungen(admin, clean, monkeypatch):
     assert entry["level"] == "critical" and [(r[0], r[1]) for r in entry["reasons"]] == [("critical", "pool"), ("critical", "disk")]
     assert incidents(sid) == []
     nas.poll(sid)
-    assert incidents(sid) == [("snmp_critical", "Speicherpool Storage Pool 1: beeinträchtigt; Platte Drive 4: abgestürzt", True)]
+    assert incidents(sid) == [("snmp_critical", "Storage Pool 1: beeinträchtigt; Platte Drive 4: abgestürzt", True)]
     html = admin.get("/systeme/geraete/{}".format(sid)).text
-    assert "Speicherpool Storage Pool 1: beeinträchtigt" in html and "Platte Drive 4: abgestürzt" in html and ">kritisch<" in html
+    assert "Storage Pool 1: beeinträchtigt" in html and "Platte Drive 4: abgestürzt" in html and ">kritisch<" in html
     assert "Gerät meldet einen kritischen Zustand" in admin.get("/stoerungen").text
     # wieder in Ordnung: nach zwei guten Messungen endet die Störung
     monkeypatch.delenv("FAKE_SNMP_DEGRADED")
     nas.poll(sid)
     nas.poll(sid)
-    assert incidents(sid) == [("snmp_critical", "Speicherpool Storage Pool 1: beeinträchtigt; Platte Drive 4: abgestürzt", False)]
+    assert incidents(sid) == [("snmp_critical", "Storage Pool 1: beeinträchtigt; Platte Drive 4: abgestürzt", False)]
     # Auffälligkeiten: Lüfter, Platte mit Warnung, volles Volume
     monkeypatch.setenv("FAKE_SNMP_FAN", "1")
     monkeypatch.setenv("FAKE_SNMP_FULL", "1")
@@ -323,6 +332,28 @@ def test_anderes_geraet_und_update(admin, clean, monkeypatch):
     assert [v["mount"] for v in entry["data"]["volumes"]] == ["/volume1"]
     html = admin.get("/systeme/geraete/{}".format(sid)).text
     assert "nennt die Angaben von Synology nicht" in html and "Speicherpools" not in html and "Linux muster-nas" in html
+
+
+def test_schritt_11_mit_vorhandenen_zeilen(tmp_path, monkeypatch):
+    """Bis 0.14.0 hielt Maschinist jeden Ordner, den eine Synology unter einem Volume einblendet, als eigenes Volume fest.
+    Schritt 11 räumt diese Messwerte weg – geprüft über db.init an einer Datenbank auf dem Stand von Schritt 10, in der
+    schon Zeilen stehen."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "alt.db")
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:10])
+        db.init()
+    names = ["nas:vol:/volume1", "nas:vol:/volume2", "nas:vol:/volume1/@behaelter", "nas:vol:/volume1/@anwendungen/alle_freigaben/ablage",
+             "nas:temp", "nas:disk:Drive 1", "os:disk:/srv/ablage", "ipmi:FAN1"]
+    with db.get() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        conn.execute("INSERT INTO systems (id, name) VALUES (1, 'Altbestand')")
+        for number, name in enumerate(names):
+            conn.execute("INSERT INTO samples (system_id, metric, res, at, value) VALUES (1, ?, 0, ?, 40)", (name, 1000 + number))
+    db.init()
+    with db.get() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 11
+        left = [r[0] for r in conn.execute("SELECT metric FROM samples ORDER BY at")]
+    assert left == ["nas:vol:/volume1", "nas:vol:/volume2", "nas:temp", "nas:disk:Drive 1", "os:disk:/srv/ablage", "ipmi:FAN1"]
 
 
 # --------------------------------------------------------------------------- #

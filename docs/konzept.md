@@ -63,6 +63,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 15 | Was Maschinist an einem Server **ändern** darf, gibt der Server eigens frei: ein zweites Programm, `maschinist-pflegen`, das als root läuft und nur seine Aufträge kennt (Paketlisten laden, Updates einspielen, Stand eines Laufs, Neustart). Aufgerufen wird es über eine sudo-Regel, die dem Benutzer von Maschinist genau dieses eine Programm erlaubt; `maschinist-lesen` bleibt der einzige Eingang über SSH und reicht nur weiter, was in seiner Liste steht. Ohne die Freigabe kann Maschinist auf dem Server nur lesen. Ein Update läuft auf dem Server als eigener Dienst von systemd und zu Ende, auch wenn die Verbindung abbricht | 2026-12-13 |
 | 16 | Nach jedem gelungenen Einspielen **räumt der Server auf** (`apt-get autoremove` und `autoclean`) – so hat es der Nutzer entschieden (2026-12-13), nachdem auf einem Raspberry Pi alte Kernel liegen blieben. «Alle Updates einspielen» entfernt damit weiterhin kein Paket, das noch gebraucht wird, wohl aber, was als Abhängigkeit kam und niemand mehr braucht. Daneben gibt es «Aufräumen» als eigenen Lauf |
 | 17 | SNMP läuft über das Programm `snmpbulkwalk` (net-snmp), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool und ssh (Entscheide 7 und 14): Jede Abfrage lässt sich auf der Befehlszeile nachstellen. Nur **Version 3**, mit Passwort und Verschlüsselung; die älteren Versionen kennen nur ein Kennwort im Klartext. Benutzer und Passwörter stehen nie auf der Befehlszeile, sondern für die Dauer des Aufrufs in einer Datei, die nur der Dienst lesen darf. Maschinist liest über SNMP nur |
+| 18 | **Von selbst** löst Maschinist genau einen Eingriff aus: einen fehlgeschlagenen Dienst auf einem Linux-Server neu starten – so hat es der Nutzer entschieden (2026-12-13). Ab Werk aus, je System einzuschalten; je Dienst höchstens einmal in der Stunde und dreimal in 24 Stunden, nie während einer Wartung; jeder Versuch im Protokoll und als Meldung. Das Programm auf dem Server startet nur Dienste neu, die wirklich fehlgeschlagen sind. Einen Server von selbst neu starten oder über den BMC zurücksetzen wird **nicht** gebaut: Fällt nur das Netz zwischen Maschinist und den Servern aus, sähe es aus, als stünden alle |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -70,7 +71,7 @@ Vorschläge, noch nicht bestätigt:
 |---|---|---|
 | V2 | Der **zweite Faktor ist für Administratoren Pflicht**, und jeder Eingriff steht im Protokoll. Im Gerüst (E0) ist er vorhanden, aber freiwillig | Wer hier hineinkommt, kommt auf alle Server |
 | V3 | Die **freie Befehlszeile** (SSH-Terminal mit dem Schlüssel von Maschinist) gibt es nur für Administratoren. Alle anderen lösen nur festgelegte Aktionen aus | Das Recht «schreiben» soll nicht «Root auf allen Servern» heissen |
-| V4 | **Automatische Eingriffe** (Dienst neu starten, Server per IPMI zurücksetzen) sind ab Werk aus und werden je Regel eingeschaltet | Ein Watchdog, der falsch misst, soll nichts abschalten |
+| V4 | **Automatische Eingriffe** (Dienst neu starten, Server per IPMI zurücksetzen) sind ab Werk aus und werden je Regel eingeschaltet | Entschieden als Entscheid 18: nur der Dienst-Neustart, je System einzuschalten |
 
 ## 4. Aufbau
 
@@ -326,14 +327,15 @@ Zielserver: Er legt den Benutzer an, hinterlegt den öffentlichen Schlüssel und
   selbst ab 90 Prozent belegt ist, bleibt immer zu sehen.
 - *Fassung des Skripts:* Es nennt seine Fassung. Liegt auf einem Server eine ältere, als Maschinist mitbringt, geht
   es weiter wie bisher – mit einem Hinweis und dem Befehl zum Erneuern.
-- *Auffälligkeiten* für die Anzeige: Platte ab 90 Prozent belegt (ab 97 kritisch), fehlgeschlagene Dienste. Regeln
-  mit eigenen Schwellen und Meldungen kommen mit dem Watchdog für Betriebssysteme (E10).
+- *Auffälligkeiten:* Platte ab 90 Prozent belegt (ab 97 kritisch), fehlgeschlagene Dienste – und, wenn eingestellt,
+  Arbeitsspeicher oder Last über ihrer Schwelle. Die Schwellen sind einstellbar; daraus werden Störungen und
+  Meldungen (E10, siehe «Benachrichtigungen»).
 - *Wenn es nicht geht,* nennt Maschinist die Ursache: Schlüssel abgelehnt, anderer Schlüssel des Servers, keine
   Verbindung, falsches Programm auf dem Server. Nach einer Ablehnung wartet es eine Viertelstunde, bevor es von
   selbst wieder anklopft.
 
 Nicht gebaut: das SSH-Terminal (entfällt mit Entscheid 13), andere Paketverwalter als `apt`, Netzwerk und
-Temperaturen des Betriebssystems, Meldungen zu Werten des Betriebssystems (E10).
+Temperaturen des Betriebssystems.
 
 **Kennzahlen.** Jede Minute: Last, Prozessor, Arbeitsspeicher, Auslagerung, Platten (belegt, frei), Laufzeit,
 Betriebssystem und Kernel, fehlgeschlagene Dienste, ausstehende Updates (davon Sicherheitsupdates), ob ein
@@ -458,9 +460,26 @@ Nicht gebaut: Kanäle je Regel oder je Gruppe von Systemen wählen (heute gilt j
 Kritisches), Regeln auf einzelne Messwerte mit eigenen Schwellen (heute zählt das Urteil des BMC und seiner
 Grenzwerte), ntfy, Telegram und Webhook.
 
+**Regeln für Linux-Server (E10, Teil 1).** Sechs Regeln: Der Server antwortet nicht über SSH, lehnt den Schlüssel
+ab, ist in kritischem Zustand oder auffällig, verlangt einen Neustart, Sicherheitsupdates stehen aus – die letzten
+beiden ab Werk aus. Ein Server, dessen Schlüssel noch nicht bestätigt ist, ist keine Störung. Eine ausgeschaltete
+Regel beendet ihre offene Störung, auch wenn der Zustand anhält.
+
+**Dienste neu starten (E10, Teil 2).** Bei einem fehlgeschlagenen Dienst steht auf der Seite des Servers ein Knopf
+«Neu starten» (Schreibrecht am Modul Systeme). Je System lässt sich einschalten, dass Maschinist das von selbst tut
+(Entscheid 18): nach einer Abfrage nach der Uhr, je Dienst höchstens einmal in der Stunde und dreimal in 24 Stunden,
+höchstens drei Dienste je Runde, nie während einer Wartung. Jeder Versuch steht im Protokoll und geht – gelungen mit
+niedriger, gescheitert mit hoher Dringlichkeit – an die Kanäle. Auf dem Server prüft `maschinist-pflegen` selbst, dass
+der Dienst fehlgeschlagen ist; einen laufenden Dienst startet es nicht neu.
+
+**Schwellen.** Einstellbar unter «Meldungen»: Platte auffällig und kritisch ab (Vorgabe 90 und 97 Prozent; gilt
+auch für ZFS-Pools und die Volumes einer Synology), Arbeitsspeicher auffällig ab, Last je Prozessor über fünf
+Minuten auffällig ab. Die letzten beiden sind ab Werk aus, weil sie von Server zu Server Verschiedenes bedeuten.
+
 **Wer überwacht den Maschinisten?** Fällt Maschinist selbst aus, meldet niemand etwas. Zwei Vorkehrungen: systemd
-startet den Dienst neu, wenn er sich nicht mehr meldet; und Maschinist kann regelmässig eine fremde Adresse
-aufrufen, die Alarm schlägt, wenn der Aufruf ausbleibt.
+startet den Dienst neu, wenn er sich nicht mehr meldet; und das **Lebenszeichen** – Maschinist ruft in einem
+einstellbaren Abstand eine fremde Adresse auf, die Alarm schlägt, wenn der Aufruf ausbleibt (etwa ein «Push»-Monitor
+in Uptime Kuma). Gesendet wird nichts als der Aufruf selbst.
 
 ### Messwerte und Verlauf
 
@@ -495,8 +514,8 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
 | E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft sind Teil 1 und aus Teil 2 das Aufräumen und ein Plan auf Knopfdruck; Zeitplan, Neustart im Plan und Sperren an keinem echten Server. Rest siehe Frage 20 |
-| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An der echten Synology nicht geprüft (Frage 21). Offen: Herunterfahren und Neustart (Frage 8) |
-| E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
+| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An einer echten Synology gelesen und daran berichtigt (0.14.1, Datenbank Schritt 11; Frage 21). Offen: Herunterfahren und Neustart (Frage 8) |
+| E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | Gebaut. Teil 1 (0.15.0): sechs Regeln für Linux-Server mit Störung und Meldung, einstellbare Schwellen, Lebenszeichen von Maschinist selbst. Teil 2 (0.16.0): fehlgeschlagene Dienste neu starten, auf Knopfdruck und – je System einschaltbar – von selbst (Entscheid 18; Datenbank Schritt 12; `maschinist-pflegen` Fassung 4). Geprüft gegen das nachgestellte ssh; das Programm für den Server prüft das CI an einem echten Linux. An eigenen Servern nicht geprüft |
 | E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | offen |
 | E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | offen |
 | E13 | Windows: Kennzahlen, Updates, Neustart | offen |
@@ -547,4 +566,5 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |
 | 19 | Linux lesen an echten Servern, Rest: Drei Proxmox-Server (Debian 13) sind mit den gezeigten Befehlen eingerichtet und werden gelesen, samt der Belegung ihrer ZFS-Pools; das Skript lief auch im CI unter Ubuntu und von Hand unter Debian 13 auf ARM. Ungeprüft: Server mit eigener Einschränkung der SSH-Benutzer (`AllowUsers`), andere Distributionen, ein Server mit ausstehenden Sicherheitsupdates. Die Zahl der Updates stammt aus den Paketlisten, die der Server schon hat; neu geladen werden sie erst mit E8 | E7 |
 | 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Aus Teil 2 ist an einem Raspberry Pi das Aufräumen als eigener Lauf gelaufen (sechs Pakete eines alten Kernels entfernt, wie beim Lesen vorhergesagt). Ein Plan mit zwei Raspberry Pi lief auf Knopfdruck in der festgelegten Reihenfolge durch (vollständig, je mit Aufräumen danach; es stand nichts aus) und meldete sein Ergebnis über Gotify und E-Mail. Ungeprüft an echten Servern: ein Plan, der von selbst nach Zeitplan beginnt, der Neustart im Plan mit dem Warten auf die Rückkehr, das Ende des Wartungsfensters, das Sperren, Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |
-| 21 | Synology am echten Gerät: Die Nummern stammen aus der Anleitung von Synology und sind nur nachgestellt geprüft. Am Gerät zu prüfen: ob alle Angaben kommen (besonders Gesundheit, fehlerhafte Sektoren und Lebensdauer der Platten, die es erst seit DSM 7 gibt), ob die Zustände der Pools so gezählt werden wie angenommen, wie lange eine Runde dauert, ob das Wecken über das Netz ankommt (Maschinist muss im selben Netz stehen) und ob SSD-Cache und Erweiterungseinheiten richtig erscheinen | E9 |
+| 21 | Synology am echten Gerät: gelesen an einer DS1823xs+ mit DSM 7 (2026-12-13) – alle Angaben kommen, auch Gesundheit und Lebensdauer der Platten; eine Runde dauert 0,4 Sekunden. Drei Abweichungen von der Annahme, behoben in 0.14.1: Unter einem Volume blendet Synology Ordner ein zweites Mal ein, die wie eigene Volumes aussahen (jetzt zählt nur das Volume selbst; Datenbank Schritt 11 entfernt die überzähligen Messwerte); die Tabelle der Speicherpools führt auch die Volumes (jetzt gekennzeichnet; ein ganz zugeteilter Pool steht bei 100 % und ist kein Mangel); mit Open vSwitch steht jede Netzwerkkarte doppelt da (jetzt jede Hardware-Adresse einmal). Offen: ein echter Mangel (beeinträchtigter Pool, ausgefallene Platte) ist nur nachgestellt geprüft; das Wecken über das Netz ist nicht ausprobiert; Erweiterungseinheiten gibt es an diesem Gerät keine | E9 |
+| 22 | Automatische Eingriffe: entschieden (Entscheid 18) – nur der Dienst-Neustart. Offen bleibt die Prüfung an echten Servern: ein wirklich fehlgeschlagener Dienst, der Neustart von selbst samt Meldung, die Obergrenze über einen Tag | E10 |
