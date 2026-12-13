@@ -85,7 +85,9 @@ def detail(request: Request, app_id: int, wert: str = "", zeit: str = "", protok
         points = metrics.series(conn, entry["system_id"], prefix + metric, span, now) if metric else []
     chart = charts.line(points, now - metrics.RANGES[span][0], now, (), metric, floor=0)
     lines, log_error = None, ""
-    if protokoll and can_write and entry["unit"]:         # das Protokoll kann Vertrauliches enthalten: nur mit Schreibrecht, und es steht im Protokoll von Maschinist
+    # Das Protokoll kann Vertrauliches enthalten: nur mit Schreibrecht, und das Lesen steht im Protokoll von Maschinist.
+    # Gefragt wird der Server nur, wenn er den Dienst freigegeben hat – sonst lehnte er ohnehin ab.
+    if protokoll and can_write and entry["unit"] and entry["released"] and host and host["can_apps"]:
         try:
             lines = apps.log(entry)
         except ssh.SshError as exc:
@@ -99,7 +101,8 @@ def detail(request: Request, app_id: int, wert: str = "", zeit: str = "", protok
         "ranges": list(metrics.RANGES), "chart": chart, "n_points": len(points), "size": size,
         "up": duration(now - state["since"]) if state.get("since") else None, "lines": lines, "log_error": log_error,
         "can_write": can_write, "is_admin": user["role"] == "admin", "CERT_WARN": apps.CERT_WARN,
-        "can_apps": bool(host and host["can_apps"]), "reason": apps.http_reason(entry["http"])})
+        "can_apps": bool(host and host["can_apps"]), "can_update": bool(host and host["can_update"]),
+        "reason": apps.http_reason(entry["http"])})
 
 
 @router.post("/{app_id}")

@@ -42,6 +42,7 @@
       <form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="reload"><button class="btn">{{ t('app.act_reload') }}</button></form>
       <a class="btn danger" href="/anwendungen/{{ entry.id }}/eingriff?art=stop">{{ t('app.act_stop') }}</a>{% endif %}
     </div>
+    {% elif not can_update %}<p class="hint">{{ t('app.cause_locked') }} {{ t('app.locked_hint') }}{% if is_admin %} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
     {% elif not can_apps %}<p class="hint">{{ t('app.old') }}</p>
     {% else %}<p class="hint">{{ t('app.not_released') }}</p>{% endif %}
     {% endif %}
@@ -95,7 +96,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
 </div>
 {% endif %}
 
-{% if entry.unit and can_write %}
+{% if entry.unit and can_write and state and entry.released and can_apps %}
 <div class="card" id="protokoll">
   <h2>{{ t('app.log') }}</h2>
   {% if lines is not none %}

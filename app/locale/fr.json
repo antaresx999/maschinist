@@ -1182,5 +1182,6 @@
   "audit.a_app_saved": "Application enregistrée",
   "audit.a_app_deleted": "Application supprimée",
   "audit.a_app_action": "Service d'une application commandé",
-  "audit.a_app_log": "Journal d'une application lu"
+  "audit.a_app_log": "Journal d'une application lu",
+  "app.locked_hint": "L'autorisation se configure dans l'accès du système (étape 4, «Autoriser l'installation»); elle vaut aussi pour la commande des services et leur journal."
 }

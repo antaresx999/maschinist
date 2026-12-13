@@ -261,7 +261,8 @@ def test_schalten_und_protokoll(admin, clean, remote, calls, monkeypatch, make_u
     assert "nicht zum Schalten freigegeben" in writer.get(here).text and "Dienst zum Schalten freigeben" not in writer.get(here).text
     r = act(admin, app_id, "restart", "Muster-Anwendung")           # verlangt es doch jemand, lehnt der Server ab
     assert "Das ging nicht: Der Server hat diesen Dienst nicht freigegeben" in r.text
-    assert "Der Server hat diesen Dienst nicht freigegeben" in admin.get(here + "?protokoll=1").text and audits(1)[0][:3] == ("app_log", "admin", 0)
+    before = audits(1)
+    assert "Protokoll des Dienstes" not in admin.get(here + "?protokoll=1").text and audits(1) == before     # das Protokoll fragt Maschinist dann gar nicht erst an
     monkeypatch.delenv("FAKE_SSH_UNLISTED")
     # die ältere Fassung des Programms auf dem Server schaltet keine Dienste von Anwendungen
     monkeypatch.setenv("FAKE_SSH_PFLEGEN", "4")
@@ -269,7 +270,20 @@ def test_schalten_und_protokoll(admin, clean, remote, calls, monkeypatch, make_u
     hosts.poll(sid, force=True)
     apps.poll_system(sid)
     html = admin.get(here).text
-    assert "/eingriff" not in html and "kann erst die neuere Fassung des Programms" in html
+    assert "/eingriff" not in html and "kann erst die neuere Fassung des Programms" in html and "?protokoll=1" not in html
+    # auf dem Server fehlt die Freigabe zum Ändern ganz (kein maschinist-pflegen): Der Dienst steht in der Liste, aber
+    # schalten geht nicht – und Maschinist sagt, woran es liegt, statt von einer älteren Fassung zu reden
+    monkeypatch.delenv("FAKE_SSH_PFLEGEN")
+    monkeypatch.setenv("FAKE_SSH_LOCKED", "1")
+    hosts.poll(sid, force=True)
+    apps.poll_system(sid)
+    entry = entry_of(app_id)
+    assert entry["released"] and entry["level"] == "ok"
+    html = admin.get(here).text
+    assert "/eingriff" not in html and "?protokoll=1" not in html and "neuere Fassung" not in html
+    assert "«maschinist-pflegen» oder die sudo-Regel dazu fehlt" in html and "Schritt 4" in html and "#zugang-ssh" in html
+    assert "#zugang-ssh" not in writer.get(here).text and "sudo-Regel dazu fehlt" in writer.get(here).text
+    assert "Das ging nicht: Auf diesem Server darf Maschinist nichts ändern" in act(admin, app_id, "restart", "Muster-Anwendung").text
 
 
 def _certificate(tmp_path, days):

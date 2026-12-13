@@ -1182,5 +1182,6 @@
   "audit.a_app_saved": "Applicazione salvata",
   "audit.a_app_deleted": "Applicazione eliminata",
   "audit.a_app_action": "Servizio di un'applicazione comandato",
-  "audit.a_app_log": "Registro di un'applicazione letto"
+  "audit.a_app_log": "Registro di un'applicazione letto",
+  "app.locked_hint": "L'autorizzazione si imposta nell'accesso del sistema (passo 4, «Autorizza l'installazione»); vale anche per il comando dei servizi e per il loro registro."
 }

@@ -1182,5 +1182,6 @@
   "audit.a_app_saved": "Anwendung gespeichert",
   "audit.a_app_deleted": "Anwendung gelöscht",
   "audit.a_app_action": "Dienst einer Anwendung geschaltet",
-  "audit.a_app_log": "Protokoll einer Anwendung gelesen"
+  "audit.a_app_log": "Protokoll einer Anwendung gelesen",
+  "app.locked_hint": "Die Freigabe richtest du beim Zugang des Systems ein (Schritt 4, «Einspielen freigeben»); sie gilt auch für das Schalten von Diensten und ihr Protokoll."
 }

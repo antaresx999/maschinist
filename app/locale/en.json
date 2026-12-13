@@ -1182,5 +1182,6 @@
   "audit.a_app_saved": "Application saved",
   "audit.a_app_deleted": "Application deleted",
   "audit.a_app_action": "Service of an application switched",
-  "audit.a_app_log": "Log of an application read"
+  "audit.a_app_log": "Log of an application read",
+  "app.locked_hint": "You set up the release in the system's access (step 4, “Release installing”); it also covers switching services and their log."
 }
