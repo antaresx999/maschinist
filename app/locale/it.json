@@ -813,7 +813,7 @@
   "upd.done": "Finito.",
   "upd.done_reboot": "Finito. È necessario un riavvio.",
   "upd.err_gone": "Per questo sistema non c'è più un accesso via SSH.",
-  "upd.err_locked": "Su questo server l'installazione non è abilitata.",
+  "upd.err_locked": "Su questo server l'installazione non è abilitata: manca il programma «maschinist-pflegen» o la relativa regola sudo.",
   "upd.err_busy": "Sul server è in corso un aggiornamento.",
   "upd.err_long": "La corsa dura più di quattro ore; Maschinist non la segue più. Sul server continua.",
   "upd.err_silent": "Il server non risponde da un quarto d'ora ({reason}). La corsa potrebbe essere proseguita.",

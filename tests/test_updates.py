@@ -78,7 +78,7 @@ def test_freigabe_einrichten(admin, clean, monkeypatch):
     assert admin.get("/systeme/{}/eingriff?art=alles".format(sid)).status_code == 404
     assert act(admin, sid, "alles", "Server Linux").status_code == 400
     r = admin.post("/systeme/{}/listen".format(sid), data={"csrf": admin.csrf}, follow_redirects=True)
-    assert "Das ging nicht: Auf diesem Server ist das Einspielen nicht freigegeben." in r.text
+    assert "Das ging nicht: Auf diesem Server ist das Einspielen nicht freigegeben: Das Programm «maschinist-pflegen» oder die sudo-Regel dazu fehlt." in r.text
     assert last_audit()[0][:2] == ("host_lists", 0)
 
 
@@ -164,7 +164,7 @@ def test_lauf_scheitert_oder_bricht_ab(admin, clean, remote, monkeypatch):
     with db.get() as conn:
         fourth = tasks.submit(conn, updates.KIND, title="alles", system_id=sid, params={"mode": "alles"})
     monkeypatch.setenv("FAKE_SSH_LOCKED", "1")
-    assert tasks.run_job(fourth) == "failed" and job_of(fourth)["result"] == "Auf diesem Server ist das Einspielen nicht freigegeben."
+    assert tasks.run_job(fourth) == "failed" and job_of(fourth)["result"].startswith("Auf diesem Server ist das Einspielen nicht freigegeben:")
     admin.post(page(sid), data={"csrf": admin.csrf, "action": "access_delete", "kind": "ssh"})
     with db.get() as conn:
         fifth = tasks.submit(conn, updates.KIND, title="alles", system_id=sid, params={"mode": "alles"})

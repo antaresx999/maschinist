@@ -813,7 +813,7 @@
   "upd.done": "Fertig.",
   "upd.done_reboot": "Fertig. Ein Neustart ist nötig.",
   "upd.err_gone": "Für dieses System gibt es keinen Zugang über SSH mehr.",
-  "upd.err_locked": "Auf diesem Server ist das Einspielen nicht freigegeben.",
+  "upd.err_locked": "Auf diesem Server ist das Einspielen nicht freigegeben: Das Programm «maschinist-pflegen» oder die sudo-Regel dazu fehlt.",
   "upd.err_busy": "Auf dem Server läuft gerade ein Update.",
   "upd.err_long": "Der Lauf dauert länger als vier Stunden; Maschinist verfolgt ihn nicht weiter. Auf dem Server läuft er weiter.",
   "upd.err_silent": "Der Server antwortet seit einer Viertelstunde nicht mehr ({reason}). Der Lauf ist dort vielleicht weitergelaufen.",

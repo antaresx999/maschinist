@@ -813,7 +813,7 @@
   "upd.done": "Done.",
   "upd.done_reboot": "Done. A reboot is required.",
   "upd.err_gone": "There is no SSH access for this system any more.",
-  "upd.err_locked": "Installing is not enabled on this server.",
+  "upd.err_locked": "Installing is not enabled on this server: the program “maschinist-pflegen” or its sudo rule is missing.",
   "upd.err_busy": "An update is running on the server right now.",
   "upd.err_long": "The run is taking longer than four hours; Maschinist stops following it. It continues on the server.",
   "upd.err_silent": "The server has not answered for a quarter of an hour ({reason}). The run may have continued there.",

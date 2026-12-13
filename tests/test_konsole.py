@@ -205,8 +205,10 @@ def test_zuschauer_und_puffer(admin, clean):
     listener = lambda: woke.append(1)       # noqa: E731
     session.add_listener(listener)
     assert session.viewers == 1 and session.unwatched() == 0
-    assert wait(lambda: "login: " in session.text()) and woke
+    assert wait(lambda: "login: " in session.text())
+    woke.clear()
     type_in(admin, sid, b"viel\r")          # weit mehr, als der Puffer hält
+    assert wait(lambda: woke)               # neue Ausgabe weckt den Zuschauer
     assert wait(lambda: "Zeile 05999" in session.text(), 15)
     data, offset, fresh = session.read_from(0)
     assert fresh and len(data) == console.CHUNK and offset - len(data) > 100000       # der Anfang ist nicht mehr da

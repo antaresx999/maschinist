@@ -103,7 +103,8 @@ if [ "$verb" = _lauf ]; then
     APT_LISTCHANGES_FRONTEND=none
     NEEDRESTART_MODE=l          # was nach dem Update neu zu starten wäre, wird nur genannt, nicht von selbst neu gestartet
     export DEBIAN_FRONTEND APT_LISTCHANGES_FRONTEND NEEDRESTART_MODE
-    opts="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+    # ohne Rückfragen; eigene Konfigurationsdateien bleiben; ist die Paketverwaltung gerade belegt, bis zu zehn Minuten warten
+    opts="-y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
     echo "== Paketlisten neu laden"
     apt-get update
     rc=$?

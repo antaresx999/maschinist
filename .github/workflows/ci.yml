@@ -65,15 +65,19 @@ jobs:
         run: |
           sudo useradd --system --create-home --shell /bin/sh maschinist
           sudo install -m 755 app/static/maschinist-lesen.sh /usr/local/bin/maschinist-lesen
-          # ohne Freigabe: lesen geht, ändern nicht
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
-          ask lesen | grep -qx 'pflegen=0'
+          # ohne Freigabe: lesen geht, ändern nicht
+          ask lesen > lesen.txt
+          grep -qx 'pflegen=0' lesen.txt
           if ask listen; then echo "ohne Freigabe angenommen"; exit 1; fi
+          # das Programm ist da, die sudo-Regel fehlt noch: Der Aufruf scheitert an sudo
           sudo install -m 700 -o root -g root app/static/maschinist-pflegen.sh /usr/local/sbin/maschinist-pflegen
+          if ask listen; then echo "ohne sudo-Regel angenommen"; exit 1; fi
           echo 'maschinist ALL=(root) NOPASSWD: /usr/local/sbin/maschinist-pflegen' | sudo tee /etc/sudoers.d/maschinist >/dev/null
           sudo chmod 440 /etc/sudoers.d/maschinist
           sudo visudo -cf /etc/sudoers.d/maschinist
-          ask lesen | grep -qx 'pflegen=1'
+          ask lesen > lesen.txt
+          grep -qx 'pflegen=1' lesen.txt
       - name: Abgewiesen, was nicht in der Liste steht
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -111,12 +115,13 @@ jobs:
             if grep -qx 'laeuft=0' stand.txt; then break; fi
             sleep 3
           done
-          cat stand.txt
           grep -qx 'laeuft=0' stand.txt
           grep -qx 'rueckgabe=0' stand.txt
-          grep -q '== Fertig, Rückgabe 0' stand.txt
-          # ab einer Stelle: nur der Rest
-          total=$(sed -n 's/^gesamt=//p' stand.txt)
+          # ab einer Stelle: nur der Rest – das Ende des Protokolls und seine letzten vier Zeichen
+          total=$(sed -n 's/^gesamt=//p' stand.txt | head -1)
+          ask "stand $(( total > 3000 ? total - 3000 : 0 ))" > ende.txt
+          cat ende.txt
+          grep -q '== Fertig, Rückgabe 0' ende.txt
           ask "stand $((total - 4))" > rest.txt
           grep -qx "bis=$total" rest.txt
           sudo ls -la /var/lib/maschinist-pflegen
@@ -128,8 +133,10 @@ jobs:
           python - <<'PY'
           from app import hosts, updates
           head, output = updates.parse_reply(open("stand.txt", encoding="utf-8", errors="replace").read(), "stand")
-          assert head["laeuft"] == "0" and head["rueckgabe"] == "0" and int(head["bis"]) == int(head["gesamt"]) > 0, head
-          assert output.startswith("== Paketlisten neu laden") and "== Fertig, Rückgabe 0" in output, output[-300:]
+          assert head["laeuft"] == "0" and head["rueckgabe"] == "0" and 0 < int(head["bis"]) <= int(head["gesamt"]), head
+          assert output.startswith("== Paketlisten neu laden"), output[:300]
+          head, output = updates.parse_reply(open("ende.txt", encoding="utf-8", errors="replace").read(), "stand")
+          assert head["bis"] == head["gesamt"] and "== Fertig, Rückgabe 0" in output, output[-300:]
           head, output = updates.parse_reply(open("rest.txt", encoding="utf-8").read(), "stand")
           assert output == "e 0\n", (head, output)
           head, output = updates.parse_reply(open("listen.txt", encoding="utf-8").read(), "listen")

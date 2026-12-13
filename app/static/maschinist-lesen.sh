@@ -25,7 +25,6 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
 PFLEGEN=/usr/local/sbin/maschinist-pflegen
-REGEL=/etc/sudoers.d/maschinist
 
 deny() {
     echo "maschinist-lesen: Dieser Auftrag ist nicht erlaubt." >&2
@@ -52,9 +51,11 @@ case "$#:$verb:$arg" in
         pflegen=1 ;;
     *) deny ;;
 esac
-# Ist das Einspielen freigegeben? Beide Dateien richtet der Administrator des Servers ein.
+# Ist das Einspielen freigegeben? Das Programm dafür richtet der Administrator des Servers ein. Ob auch die sudo-Regel
+# dazu besteht, zeigt sich erst beim Aufruf: Die Regeln von sudo kann ein gewöhnlicher Benutzer nicht einsehen, und
+# danach zu fragen, hinterliesse bei jeder Lesung einen Eintrag im Protokoll des Servers.
 freigegeben=0
-if [ -e "$PFLEGEN" ] && [ -e "$REGEL" ] && command -v sudo >/dev/null 2>&1; then freigegeben=1; fi
+if [ -e "$PFLEGEN" ] && command -v sudo >/dev/null 2>&1; then freigegeben=1; fi
 
 if [ -n "$pflegen" ]; then
     if [ "$freigegeben" != 1 ]; then

@@ -813,7 +813,7 @@
   "upd.done": "Terminé.",
   "upd.done_reboot": "Terminé. Un redémarrage est nécessaire.",
   "upd.err_gone": "Il n'y a plus d'accès par SSH pour ce système.",
-  "upd.err_locked": "Sur ce serveur, l'installation n'est pas autorisée.",
+  "upd.err_locked": "Sur ce serveur, l'installation n'est pas autorisée: le programme «maschinist-pflegen» ou la règle sudo correspondante manque.",
   "upd.err_busy": "Une mise à jour est en cours sur le serveur.",
   "upd.err_long": "L'exécution dure plus de quatre heures; Maschinist ne la suit plus. Elle se poursuit sur le serveur.",
   "upd.err_silent": "Le serveur ne répond plus depuis un quart d'heure ({reason}). L'exécution s'y est peut-être poursuivie.",
