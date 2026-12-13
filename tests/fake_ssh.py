@@ -28,6 +28,7 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_STUBBORN=1  der fehlgeschlagene Dienst fällt beim Neustart gleich wieder um
   FAKE_SSH_UNLISTED=1  der Server hat keinen Dienst zum Schalten freigegeben (sonst: «muster-app.service»)
   FAKE_SSH_APPFAIL=1   der Dienst der Anwendung kommt beim Starten nicht hoch
+  FAKE_SSH_NORELOAD=1  der Dienst der Anwendung kann seine Einstellungen nicht neu laden
   FAKE_SSH_LOG=<Datei> schreibt jeden Aufruf in diese Datei
 """
 import base64
@@ -46,7 +47,7 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 7 lesen
+READ = """maschinist-lesen 8 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
@@ -78,7 +79,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 7 updates
+UPDATES = """maschinist-lesen 8 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -241,7 +242,7 @@ def main():
     released = [] if os.environ.get("FAKE_SSH_UNLISTED") else [APP_UNIT]
     stopped = state.get("stopped", [])
     if verb == "dienste":
-        out = ["maschinist-lesen 7 dienste"]
+        out = ["maschinist-lesen 8 dienste"]
         for name in arg.split(" "):
             out.append("[dienst {}]".format(name))
             out.append("frei={}".format(1 if name in released else 0))
@@ -250,7 +251,8 @@ def main():
                 out += ["LoadState=loaded", "ActiveState={}".format("active" if up else state.get("app_state", "inactive")),
                         "SubState={}".format("running" if up else "dead"), "Result=success", "MainPID={}".format(4711 if up else 0),
                         "MemoryCurrent={}".format(209715200 if up else "[not set]"), "CPUUsageNSec=73000000000", "NRestarts=2",
-                        "ActiveEnterTimestamp=@1797000000", "UnitFileState=enabled", "Description=Muster-Anwendung"]
+                        "ActiveEnterTimestamp=@1797000000", "UnitFileState=enabled",
+                        "CanReload={}".format("no" if os.environ.get("FAKE_SSH_NORELOAD") else "yes"), "Description=Muster-Anwendung"]
             else:
                 out += ["LoadState=not-found", "ActiveState=inactive", "SubState=dead", "Result=success", "MainPID=0",
                         "MemoryCurrent=[not set]", "CPUUsageNSec=[not set]", "NRestarts=0", "ActiveEnterTimestamp=", "UnitFileState=", "Description=" + name]
@@ -259,7 +261,7 @@ def main():
     if verb in ("listen", "neustart", "einspielen", "stand", "sperren", "entsperren", "dienst", "app", "protokoll"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        head = "maschinist-lesen 7 {}\n".format(verb)
+        head = "maschinist-lesen 8 {}\n".format(verb)
         if (verb == "einspielen" and arg == "voll" and root < 2) or (root < 3 and (arg == "aufraeumen" or verb in ("sperren", "entsperren"))):
             fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
         if verb in ("app", "protokoll"):
@@ -283,6 +285,10 @@ def main():
                 remember(stopped=sorted(set(stopped) | {name}), app_state="inactive")
                 sys.stdout.write(head + "rueckgabe=0\nzustand=inactive\n[ausgabe]\n\n[ende]\n")
             else:
+                if action == "reload" and os.environ.get("FAKE_SSH_NORELOAD"):
+                    sys.stdout.write(head + "rueckgabe=1\nzustand=active\n[ausgabe]\nFailed to reload {0}: Job type reload is not applicable for "
+                                     "unit {0}.\n[ende]\n".format(name))
+                    return
                 if action == "reload" and name in stopped:
                     sys.stdout.write(head + "rueckgabe=1\nzustand=inactive\n[ausgabe]\n{} is not active, cannot reload.\n[ende]\n".format(name))
                     return
@@ -362,7 +368,7 @@ def main():
                            failed="muster-dienst.service\n" if bad and "muster-dienst.service" not in state.get("restarted", []) else "", reboot=1 if bad or (done and not rebooted) else 0,
                            uptime=60 if rebooted else 1040220, pflegen=0 if locked else root)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 7 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("maschinist-lesen 8 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
         text = text.replace("pflegen=5\n", "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]

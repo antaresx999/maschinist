@@ -148,6 +148,7 @@ jobs:
           grep -qx 'rueckgabe=0' app1.txt && grep -qx 'zustand=active' app1.txt
           ask "dienste maschinist-probe.service" | tee dienste2.txt
           grep -qx 'ActiveState=active' dienste2.txt
+          grep -qx 'CanReload=no' dienste2.txt            # der Probe-Dienst kennt kein Neuladen
           ask "app restart maschinist-probe.service" | grep -qx 'zustand=active'
           ask "protokoll maschinist-probe.service 20" | tee protokoll.txt
           grep -q 'maschinist-probe' protokoll.txt

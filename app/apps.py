@@ -124,7 +124,9 @@ def _unit(raw):
             "memory": memory // 1024 if memory is not None else None,                  # KiB, wie alle Grössen vom Server
             "cpu_seconds": cpu // 10 ** 9 if cpu is not None and cpu < 2 ** 62 else None,
             "restarts": _number(raw.get("NRestarts")), "since": int(since.group(1)) if since else None,
-            "enabled": raw.get("UnitFileState", ""), "description": raw.get("Description", "")[:200]}
+            "enabled": raw.get("UnitFileState", ""), "description": raw.get("Description", "")[:200],
+            # kann der Dienst seine Einstellungen neu lesen, ohne anzuhalten? Sagt der Server nichts dazu, bleibt es angeboten
+            "can_reload": raw.get("CanReload", "") != "no"}
 
 
 def check_http(url, expect_text="", verify=True):

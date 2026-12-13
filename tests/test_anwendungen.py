@@ -126,7 +126,7 @@ def test_dienst_und_adresse(admin, clean, remote, site, calls):      # noqa: F81
     assert entry["level"] == "ok" and entry["running"] and entry["released"] and entry["has_ssh"] == 1
     assert entry["unit_state"] == {"frei": True, "load": "loaded", "active": "active", "sub": "running", "result": "success", "pid": 4711,
                                    "memory": 204800, "cpu_seconds": 73, "restarts": 2, "since": 1797000000, "enabled": "enabled",
-                                   "description": "Muster-Anwendung"}
+                                   "description": "Muster-Anwendung", "can_reload": True}
     http = entry["http"]
     assert (http["ok"], http["status"], http["error"], http["cert_days"]) == (True, 200, "", None) and 0 <= http["ms"] < 5000
     assert Site.hits[-1][0] == "/ok?x=1" and Site.hits[-1][1].startswith("Maschinist/")
@@ -234,6 +234,15 @@ def test_schalten_und_protokoll(admin, clean, remote, calls, monkeypatch, make_u
     html = admin.get(here).text
     assert ">Starten<" in html and "Stoppen" not in html and "inactive" in html
     assert admin.post(here + "/eingriff", data={"csrf": admin.csrf, "art": "kill"}).status_code == 400
+    # ein Dienst, der nicht neu laden kann: Maschinist bietet es gar nicht erst an
+    monkeypatch.setenv("FAKE_SSH_NORELOAD", "1")
+    act(admin, app_id, "start")
+    html = admin.get(here).text
+    assert "Neu laden" not in html and "Neu starten" in html and entry_of(app_id)["unit_state"]["can_reload"] is False
+    r = act(admin, app_id, "reload")                               # verlangt es doch jemand, sagt der Server, warum es nicht geht
+    assert "Das ging nicht:" in r.text and "Job type reload is not applicable" in r.text
+    monkeypatch.delenv("FAKE_SSH_NORELOAD")
+    act(admin, app_id, "stop", "Muster-Anwendung")
     # der Dienst kommt nicht hoch
     monkeypatch.setenv("FAKE_SSH_APPFAIL", "1")
     r = act(admin, app_id, "start")
@@ -336,7 +345,8 @@ def test_antwort_und_skripte():
     assert list(found) == ["a.service", "b@1.service"] and found["b@1.service"]["memory"] == 1024 and not found["b@1.service"]["frei"]
     assert found["a.service"] == {"frei": True, "load": "loaded", "active": "failed", "sub": "failed", "result": "exit-code", "pid": None,
                                   "memory": None, "cpu_seconds": None, "restarts": 5, "since": None, "enabled": "disabled",
-                                  "description": "Etwas = mit Gleichheitszeichen"}
+                                  "description": "Etwas = mit Gleichheitszeichen", "can_reload": True}
+    assert apps.parse_units("maschinist-lesen 8 dienste\n[dienst a.service]\nCanReload=no\n[ende]\n")["a.service"]["can_reload"] is False
     for bad in ("", "maschinist-lesen 7 lesen\n[ende]\n", "maschinist-lesen 7 dienste\n[dienst a.service]\nfrei=1\n"):
         with pytest.raises(ssh.SshError):
             apps.parse_units(bad)

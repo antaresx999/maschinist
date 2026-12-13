@@ -28,7 +28,7 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=7
+VERSION=8
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -169,8 +169,8 @@ if [ "$verb" = "dienste" ]; then
         echo "[dienst $unit]"
         if [ -r "$LISTE" ] && grep -qxF -- "$unit" "$LISTE"; then echo "frei=1"; else echo "frei=0"; fi
         systemctl show "$unit" --timestamp=unix \
-            -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestamp,UnitFileState,Description 2>/dev/null ||
-            systemctl show "$unit" -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,UnitFileState,Description 2>/dev/null
+            -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestamp,UnitFileState,CanReload,Description 2>/dev/null ||
+            systemctl show "$unit" -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,UnitFileState,CanReload,Description 2>/dev/null
     done
 fi
 

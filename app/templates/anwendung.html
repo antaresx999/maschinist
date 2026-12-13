@@ -39,7 +39,7 @@
     <div class="actions left wrap">
       {% if not entry.running %}<form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="start"><button class="btn primary">{{ t('app.act_start') }}</button></form>{% endif %}
       {% if entry.running %}<a class="btn" href="/anwendungen/{{ entry.id }}/eingriff?art=restart">{{ t('app.act_restart') }}</a>
-      <form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="reload"><button class="btn">{{ t('app.act_reload') }}</button></form>
+      {% if state.can_reload is not defined or state.can_reload %}<form method="post" action="/anwendungen/{{ entry.id }}/eingriff"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="reload"><button class="btn">{{ t('app.act_reload') }}</button></form>{% endif %}
       <a class="btn danger" href="/anwendungen/{{ entry.id }}/eingriff?art=stop">{{ t('app.act_stop') }}</a>{% endif %}
     </div>
     {% elif not can_update %}<p class="hint">{{ t('app.cause_locked') }} {{ t('app.locked_hint') }}{% if is_admin %} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
