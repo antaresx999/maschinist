@@ -28,7 +28,11 @@ TIMEOUT = 40
 CONNECT_TIMEOUT = 10
 PURPOSE = "ssh:key"
 ALIAS = "maschinist-ziel"       # unter diesem Namen steht der Schlüssel des Servers in der Datei für ssh
-VERBS = ("lesen", "updates")    # was Maschinist von einem Server verlangt; mehr kennt auch das Skript dort nicht
+# Was Maschinist von einem Server verlangt – mehr kennt auch das Programm dort nicht. Je Auftrag: woran eine Angabe
+# dazu erkannt wird (None: der Auftrag hat keine).
+VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None,
+         "einspielen": re.compile(r"alles|sicherheit"), "stand": re.compile(r"[0-9]{1,12}")}
+LOCKED, BUSY = 65, 75           # Rückgaben des Programms auf dem Server: nicht freigegeben; es läuft gerade ein Update
 PREFERRED = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "ssh-rsa")
 KEY_LINE = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512)) ([A-Za-z0-9+/]{40,}={0,2})")
 
@@ -46,9 +50,9 @@ class SshError(RuntimeError):
     Schlüssel nicht an), 'hostkey' (der Server zeigt einen anderen Schlüssel als bestätigt), 'silent' (keine
     Verbindung), 'script' (auf dem Server antwortet nicht das erwartete Programm) oder '' (unbekannt)."""
 
-    def __init__(self, text, cause=""):
+    def __init__(self, text, cause="", code=None):
         super().__init__(text)
-        self.cause = cause
+        self.cause, self.code = cause, code
 
 
 def binary():
@@ -142,7 +146,7 @@ def scan(address, port=22):
 # Aufruf
 # --------------------------------------------------------------------------- #
 
-def command_line(access, key_file, hosts_file, verb):
+def command_line(access, key_file, hosts_file, verb, arg=None):
     """Der Aufruf als Liste. Nichts aus der eigenen Einstellung von ssh gilt (-F /dev/null), kein Agent, kein Passwort,
     kein Weiterleiten; angenommen wird nur der bestätigte Schlüssel des Servers."""
     options = ["BatchMode=yes", "ConnectTimeout={}".format(CONNECT_TIMEOUT), "IdentitiesOnly=yes", "IdentityAgent=none",
@@ -153,7 +157,7 @@ def command_line(access, key_file, hosts_file, verb):
     argv = [binary(), "-T", "-F", "/dev/null", "-i", str(key_file), "-p", str(access.get("port") or 22), "-l", access["username"]]
     for option in options:
         argv += ["-o", option]
-    return argv + ["--", access["address"], verb]
+    return argv + ["--", access["address"], verb] + ([arg] if arg is not None else [])
 
 
 def _private_file(folder, name, text):
@@ -169,9 +173,13 @@ def reason(text, limit=300):
     return " ".join(lines[-2:])[-limit:]
 
 
-def run(access, private_key, verb, timeout=TIMEOUT):
-    """Lässt auf dem Server das Programm von Maschinist laufen und gibt seine Ausgabe zurück. Wirft ``SshError``."""
-    if verb not in VERBS:
+def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False):
+    """Lässt auf dem Server das Programm von Maschinist laufen und gibt seine Ausgabe zurück. Wirft ``SshError`` –
+    mit ``cause`` 'locked', wenn der Server den Auftrag nicht freigegeben hat, und 'busy', wenn dort gerade ein Update
+    läuft. ``lossless``: Die Ausgabe eines Updates kommt in Stücken, die mitten in einem Zeichen enden können; so
+    gelesen, lassen sich die Stücke später wieder zu ganzen Zeichen fügen (``whole``)."""
+    wanted = VERBS.get(verb, False)
+    if wanted is False or (wanted is None) != (arg is None) or (wanted is not None and not wanted.fullmatch(str(arg))):
         raise SshError("Diesen Auftrag gibt es nicht.")
     if not binary():
         raise SshError("Das Programm «ssh» ist nicht installiert.")
@@ -184,18 +192,31 @@ def run(access, private_key, verb, timeout=TIMEOUT):
         key_file = _private_file(folder, "schluessel", private_key if private_key.endswith("\n") else private_key + "\n")
         hosts_file = _private_file(folder, "server", "{} {}\n".format(ALIAS, host_key))
         try:
-            out = subprocess.run(command_line(access, key_file, hosts_file, verb), env=_env(), capture_output=True, text=True,
-                                 timeout=timeout, stdin=subprocess.DEVNULL)
+            out = subprocess.run(command_line(access, key_file, hosts_file, verb, None if arg is None else str(arg)), env=_env(),
+                                 capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise SshError("ssh ist nach {} Sekunden nicht fertig geworden.".format(timeout), "silent")
         except OSError as exc:
             raise SshError(str(exc))
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    stdout, stderr = out.stdout.decode("utf-8", "surrogateescape" if lossless else "replace"), out.stderr.decode("utf-8", "replace")
     if out.returncode != 0:
-        said = reason(out.stderr) or reason(out.stdout) or "ssh meldet Fehler {}.".format(out.returncode)
-        raise SshError(said, cause_of(out.stderr) if out.returncode == 255 else "script")
-    return out.stdout
+        said = reason(stderr) or reason(stdout) or "ssh meldet Fehler {}.".format(out.returncode)
+        if out.returncode == 255:
+            cause = cause_of(stderr)
+        elif out.returncode == LOCKED or "sudo:" in stderr:
+            cause = "locked"
+        else:
+            cause = "busy" if out.returncode == BUSY else "script"
+        raise SshError(said, cause, out.returncode)
+    return stdout
+
+
+def whole(text):
+    """Fügt Text, der mit ``lossless`` in Stücken gelesen wurde, zu lesbarem Text: Was in zwei Stücken ankam, ist wieder
+    ein Zeichen; was wirklich kein Text ist, wird zum Ersatzzeichen."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def sweep():

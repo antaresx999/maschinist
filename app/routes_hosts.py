@@ -4,9 +4,9 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import charts, db, hosts, metrics
+from . import audit, charts, db, hosts, metrics, modules, ssh, tasks, updates
 from .security import require_csrf
-from .web import flash, render, require_module
+from .web import client_ip, flash, render, require_module, tr
 
 router = APIRouter(prefix="/systeme")
 FIXED = ("load", "cpu", "mem", "swap")       # Messwerte, die jeder Server hat – in dieser Reihenfolge in der Auswahl
@@ -45,11 +45,12 @@ def overview(request: Request):
 
 @router.get("/{system_id}")
 def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
-    require_module(request, "systeme")
+    user = require_module(request, "systeme")
     with db.get() as conn:
         entry = hosts.state(conn, system_id)
         if not entry:
             raise HTTPException(404, "error.404")
+        runs = updates.recent(conn, system_id)
         known = known_metrics(conn, system_id)
         metric = wert if wert in known else (known[0] if known else "")
         span = zeit if zeit in metrics.RANGES else metrics.DEFAULT_RANGE
@@ -61,7 +62,8 @@ def detail(request: Request, system_id: int, wert: str = "", zeit: str = ""):
         "entry": entry, "known": known, "metric": metric, "span": span, "ranges": list(metrics.RANGES), "chart": chart,
         "n_points": len(points), "size": size, "duration": duration, "DISK_WARN": hosts.DISK_WARN, "DISK_CRIT": hosts.DISK_CRIT,
         "lists_age": None if not entry["lists"] else max(int(now - entry["lists"]) // 86400, 0),
-        "disks": hosts.split_disks(entry["data"].get("disks", []))})
+        "disks": hosts.split_disks(entry["data"].get("disks", [])), "runs": runs,
+        "can_write": user["rights"]["systeme"] >= modules.WRITE})
 
 
 @router.post("/{system_id}")
@@ -80,3 +82,106 @@ def refresh(request: Request, system_id: int, csrf: str = Form("")):
     else:
         flash(request, "host.no_answer", "error")
     return RedirectResponse("/systeme/{}".format(system_id), status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# Eingriffe: Paketlisten neu laden, Updates einspielen, neu starten
+# --------------------------------------------------------------------------- #
+
+def _writer(request, system_id):
+    """Benutzer mit Schreibrecht und der Stand des Systems – oder 403/404."""
+    user = require_module(request, "systeme", write=True)
+    with db.get() as conn:
+        entry = hosts.state(conn, system_id)
+    if not entry:
+        raise HTTPException(404, "error.404")
+    return user, entry
+
+
+def _back(system_id):
+    return RedirectResponse("/systeme/{}#updates".format(system_id), status_code=303)
+
+
+def _why(request, exc):
+    """Der Grund eines gescheiterten Eingriffs in Worten."""
+    if exc.cause == "locked":
+        return tr(request, "upd.err_locked")
+    if exc.cause == "busy":
+        return tr(request, "upd.err_busy")
+    return "{} {}".format(tr(request, "host.cause_" + exc.cause) if exc.cause in ("auth", "hostkey", "silent", "script") else "", exc).strip()
+
+
+@router.post("/{system_id}/listen")
+def lists(request: Request, system_id: int, csrf: str = Form("")):
+    """«Paketlisten neu laden»: Der Server fragt seine Paketquellen, was es Neues gibt. Eingespielt wird dabei nichts."""
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    try:
+        ok, output = updates.refresh_lists(system_id)
+        detail = "" if ok else output[-300:]
+    except updates.NotPossible:
+        raise HTTPException(404, "error.404")
+    except ssh.SshError as exc:
+        ok, detail = False, _why(request, exc)
+    with db.get() as conn:
+        audit.record(conn, "host_lists", who=user, system={"id": entry["id"], "name": entry["name"]}, ok=ok, detail=detail, ip=client_ip(request))
+    if ok:
+        flash(request, "upd.lists_done")
+    else:
+        flash(request, "upd.failed", "error", reason=detail or "–")
+    return _back(system_id)
+
+
+ACTIONS = ("alles", "sicherheit", "neustart")
+
+
+@router.get("/{system_id}/eingriff")
+def action_form(request: Request, system_id: int, art: str = "", error: str = None, status: int = 200):
+    user, entry = _writer(request, system_id)
+    if art not in ACTIONS or not entry["can_update"]:
+        raise HTTPException(404, "error.404")
+    return render(request, "systeme_action.html", {"entry": entry, "action": art, "error": error}, status=status)
+
+
+@router.post("/{system_id}/eingriff")
+def action_do(request: Request, system_id: int, art: str = Form(""), name: str = Form(""), csrf: str = Form("")):
+    """Updates einspielen oder neu starten – beides verlangt den eingetippten Namen des Systems."""
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    if art not in ACTIONS or not entry["can_update"]:
+        raise HTTPException(400, "error.400")
+    if " ".join(name.split()).casefold() != entry["name"].casefold():
+        return action_form(request, system_id, art, error="ipmi.act_name_wrong", status=400)        # nichts gesendet
+    system = {"id": entry["id"], "name": entry["name"]}
+    if art == "neustart":
+        try:
+            updates.reboot(system_id)
+            ok, detail = True, ""
+        except updates.NotPossible:
+            raise HTTPException(404, "error.404")
+        except ssh.SshError as exc:
+            ok, detail = False, _why(request, exc)
+        with db.get() as conn:
+            audit.record(conn, "host_reboot", who=user, system=system, ok=ok, detail=detail, ip=client_ip(request))
+        if ok:
+            flash(request, "upd.reboot_sent")
+        else:
+            flash(request, "upd.failed", "error", reason=detail)
+        return _back(system_id)
+    with db.get() as conn:
+        job_id = updates.start(conn, user, system, art)
+        audit.record(conn, "host_update", who=user, system=system, detail=art, ip=client_ip(request))
+    return RedirectResponse("/systeme/{}/lauf/{}".format(system_id, job_id), status_code=303)
+
+
+@router.get("/{system_id}/lauf/{job_id}")
+def run_page(request: Request, system_id: int, job_id: int):
+    """Ein Lauf mit seiner Ausgabe; solange er läuft, lädt sich die Seite alle paar Sekunden neu."""
+    require_module(request, "systeme")
+    with db.get() as conn:
+        entry = hosts.state(conn, system_id)
+        job = tasks.job(conn, job_id)
+    if not entry or not job or job["kind"] != updates.KIND or job["system_id"] != system_id:
+        raise HTTPException(404, "error.404")
+    return render(request, "systeme_lauf.html", {"entry": entry, "job": job, "busy": job["state"] in ("queued", "running"),
+                                                 "timer": tasks.running()})

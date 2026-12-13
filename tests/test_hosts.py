@@ -68,14 +68,14 @@ def last_audit():
 # --------------------------------------------------------------------------- #
 
 def test_lesung_lesen():
-    data = hosts.parse(READ.format(used=314572800, free=734003200, failed="", reboot=0))
+    data = hosts.parse(READ.format(used=314572800, free=734003200, failed="", reboot=0, uptime=1040220, pflegen=1))
     assert data["os"] == {"name": "Debian GNU/Linux 13 (trixie)", "id": "debian", "kernel": "6.12.48+muster-amd64", "arch": "x86_64",
-                          "hostname": "muster1", "uptime": 1040220, "cpus": 8, "reboot": False}
+                          "hostname": "muster1", "uptime": 1040220, "cpus": 8, "reboot": False, "pflegen": True}
     assert data["load"] == [0.42, 0.37, 0.30] and data["cpu"] == 6.3
     assert data["mem"] == {"total": 32768000, "available": 24576000, "percent": 25.0, "swap": 4096000, "swap_percent": 0.0}
     # der ZFS-Pool zuerst, mit seinem Namen; dann die Dateisysteme nach Einhängepunkt – auch mit Leerzeichen
     assert [d["mount"] for d in data["disks"]] == ["tank", "/", "/boot/efi", "/mnt/ablage mit leerzeichen", "/srv"]
-    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 2)
+    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 3)
     root = data["disks"][1]
     assert (root["source"], root["type"], root["size"], root["percent"]) == ("/dev/sda2", "ext4", 102400000, 42.1)
     assert data["failed"] == [] and hosts.level_of(data) == ("ok", [])
@@ -90,7 +90,7 @@ def test_lesung_lesen():
     assert hosts.values_of(data) == {"os:load": 0.42, "os:cpu": 6.3, "os:mem": 25.0, "os:swap": 0.0, "os:disk:/": 42.1, "os:disk:/boot/efi": 1.6,
                                      "os:disk:/mnt/ablage mit leerzeichen": 20.0, "os:disk:/srv": 30.0, "os:disk:tank": 60.0}
     assert sorted(hosts.values_of(data, disks=False)) == ["os:cpu", "os:load", "os:mem", "os:swap"]
-    bad = hosts.parse(READ.format(used=1027604480, free=20971520, failed="muster-dienst.service\n", reboot=1))
+    bad = hosts.parse(READ.format(used=1027604480, free=20971520, failed="muster-dienst.service\n", reboot=1, uptime=1, pflegen=0))
     assert bad["os"]["reboot"] and hosts.level_of(bad) == ("critical", ["/srv 98 %", "muster-dienst.service"])
     # ein Server ohne Auslagerung, ohne Platten, mit lückenhaften Angaben: kein Absturz, nur leere Werte
     thin = hosts.parse("maschinist-lesen 1 lesen\n[os]\nkernel=6.1\n[mem]\nMemTotal=1000\nSwapTotal=0\nSwapFree=0\n[disk]\nunsinn\n"
@@ -98,7 +98,7 @@ def test_lesung_lesen():
     assert thin["mem"]["percent"] is None and thin["mem"]["swap_percent"] is None and thin["disks"] == [] and thin["cpu"] is None
     assert thin["load"] == [None, None, None] and thin["os"]["cpus"] == 1 and hosts.values_of(thin)["os:load"] is None
     # etwas anderes als das Programm von Maschinist, oder eine abgebrochene Antwort
-    for text in ("", "Linux muster1 6.12\n", "maschinist-lesen 2 updates\n[ende]\n", READ.format(used=1, free=1, failed="", reboot=0)[:200]):
+    for text in ("", "Linux muster1 6.12\n", "maschinist-lesen 3 updates\n[ende]\n", READ.format(used=1, free=1, failed="", reboot=0, uptime=1, pflegen=1)[:200]):
         with pytest.raises(ssh.SshError) as info:
             hosts.parse(text)
         assert info.value.cause == "script"
@@ -227,7 +227,7 @@ def test_platten_seltener_im_verlauf_und_aelteres_skript(admin, clean, monkeypat
     assert entry["script_old"] and entry["level"] == "ok" and [d["mount"] for d in entry["data"]["disks"]][0] == "/"
     assert "ältere Fassung des Programms «maschinist-lesen»" in admin.get("/systeme/{}".format(sid)).text
     html = admin.get(page(sid)).text
-    assert "So holst du die neue" in html and html.count("curl -fsS http://testserver/static/maschinist-lesen.sh") == 2
+    assert "So holst du die neue" in html and html.count("curl -fsS http://testserver/static/maschinist-lesen.sh") == 3
 
 
 def test_auffaelligkeiten(admin, clean, monkeypatch):
@@ -344,7 +344,8 @@ def run_script(*args, **env):
 
 def test_skript_nimmt_nur_seine_auftraege_an():
     assert subprocess.run(["sh", "-n", str(SCRIPT)]).returncode == 0
-    for bad in ("rm -rf /", "lesen; id", "sh", "updates --alles", "LESEN"):
+    for bad in ("rm -rf /", "lesen; id", "sh", "updates --alles", "LESEN", "einspielen", "einspielen rm", "stand", "stand 1x", "stand 1 2",
+                "stand 1234567890123", "neustart jetzt", "_lauf 1 alles", "$(id)", "listen *"):
         out = run_script(SSH_ORIGINAL_COMMAND=bad)
         assert out.returncode == 64 and out.stdout == "" and "nicht erlaubt" in out.stderr, bad
     # was ssh verlangt, gilt – nicht, was auf der Befehlszeile steht
@@ -352,7 +353,7 @@ def test_skript_nimmt_nur_seine_auftraege_an():
     assert out.returncode == 64
     out = run_script(SSH_ORIGINAL_COMMAND="updates")
     assert out.returncode == 0 and out.stdout.startswith("maschinist-lesen {} updates\n".format(hosts.SCRIPT_VERSION))
-    assert out.stdout.endswith("[ende]\n") and hosts.SCRIPT_VERSION >= 2
+    assert out.stdout.endswith("[ende]\n") and hosts.SCRIPT_VERSION >= 3
     hosts.parse_updates(out.stdout)
 
 

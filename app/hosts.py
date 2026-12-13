@@ -100,7 +100,7 @@ def parse(text):
     return {
         "os": {"name": os_.get("name", ""), "id": os_.get("id", ""), "kernel": os_.get("kernel", ""), "arch": os_.get("arch", ""),
                "hostname": os_.get("hostname", ""), "uptime": _number(os_.get("uptime"), int), "cpus": _number(os_.get("cpus"), int) or 1,
-               "reboot": os_.get("reboot") == "1"},
+               "reboot": os_.get("reboot") == "1", "pflegen": os_.get("pflegen") == "1"},
         "load": [_number(load.get(key)) for key in ("1", "5", "15")],
         "cpu": None if busy is None else round(busy / 10, 1),
         "mem": {"total": total, "available": available, "percent": _percent(None if None in (total, available) else total - available, total),
@@ -268,6 +268,8 @@ def _shape(row):
     row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
     # auf dem Server liegt eine ältere Fassung des Programms, als Maschinist mitbringt (Lesungen von früher kennen keine)
     row["script_old"] = bool(data) and data.get("script", 1) < SCRIPT_VERSION
+    # der Server hat das Einspielen freigegeben (sagt die letzte Lesung) und nennt einen Paketverwalter, den Maschinist kennt
+    row["can_update"] = bool(data) and bool(data.get("os", {}).get("pflegen"))
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > max(config.SSH_SECONDS, 60) * STALE
     row["reasons"] = []
     if not row["confirmed"]:

@@ -243,6 +243,10 @@ details.fold { margin-top: .6rem; }
 details.fold > summary { cursor: pointer; padding: .7rem 1rem; font-weight: 600; font-size: .92rem; }
 details.fold > summary .sub { font-weight: 400; margin-left: .4rem; }
 
+.actions.wrap { flex-wrap: wrap; }
+.actions.wrap form { margin: 0; }
+.steps h3 .tag { vertical-align: middle; }
+
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }
 ol.steps li { margin-bottom: 1rem; }

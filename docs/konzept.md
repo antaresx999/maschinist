@@ -60,6 +60,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 12 | Bei der grafischen Konsole **bleibt es bei Stufe 1** (Absprung in die Konsole des BMC). Sie öffnet sich am echten Gerät in einem neuen Fenster und lässt sich bedienen; der Hinweis des Herstellers zur Videoaufzeichnung wird hingenommen. Durchreichen und eigener Betrachter werden nicht gebaut | 2026-12-13 |
 | 13 | Auf den Servern meldet sich Maschinist als **eigener Benutzer mit fester Befehlsliste** an, nicht als Root (Antwort auf Frage 6). Durchgesetzt wird das auf dem Server: Der Schlüssel von Maschinist ist in `authorized_keys` an ein einziges Programm gebunden (`maschinist-lesen`), das nur die Aufträge annimmt, die in ihm stehen. Für Updates (E8) und Konfigurationsdateien (E11) kommen einzelne Freigaben dazu. Damit entfällt das freie **SSH-Terminal**: Ein Benutzer, der nur ein Programm starten darf, hat keine Shell. Eine Shell gibt es über die Textkonsole (E5) | 2026-12-13 |
 | 14 | SSH läuft über das Programm `ssh` (OpenSSH), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool (Entscheid 7): Jeder Aufruf lässt sich auf der Befehlszeile nachstellen, und der Installer bringt das Programm schon mit. Der private Schlüssel liegt verschlüsselt in der Datenbank und steht nur für die Dauer eines Aufrufs als Datei da | 2026-12-13 |
+| 15 | Was Maschinist an einem Server **ändern** darf, gibt der Server eigens frei: ein zweites Programm, `maschinist-pflegen`, das als root läuft und nur seine Aufträge kennt (Paketlisten laden, Updates einspielen, Stand eines Laufs, Neustart). Aufgerufen wird es über eine sudo-Regel, die dem Benutzer von Maschinist genau dieses eine Programm erlaubt; `maschinist-lesen` bleibt der einzige Eingang über SSH und reicht nur weiter, was in seiner Liste steht. Ohne die Freigabe kann Maschinist auf dem Server nur lesen. Ein Update läuft auf dem Server als eigener Dienst von systemd und zu Ende, auch wenn die Verbindung abbricht | 2026-12-13 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -319,6 +320,26 @@ Neustart nötig ist.
 **Updates für Linux.** Zuerst `apt` (Debian, Ubuntu, Raspberry Pi OS, Proxmox), der Aufbau lässt weitere
 Paketverwalter zu (`dnf`, `zypper`).
 
+**Gebaut (E8, Teil 1, Entscheid 15):** an einem einzelnen Server die Paketlisten neu laden, alle Updates oder nur
+Sicherheitsupdates einspielen, neu starten.
+
+- *Freigabe:* beim Zugang als vierter Schritt – sudo einrichten, falls es fehlt, beide Programme holen, die Prüfsumme
+  von `maschinist-pflegen` vergleichen, die sudo-Regel anlegen. Zurücknehmen: die Regel löschen.
+- *Bestätigung:* Einspielen und Neustart verlangen den eingetippten Namen des Systems und das Recht «schreiben» am
+  Modul Systeme. Jeder Eingriff steht im Protokoll.
+- *Lauf:* Ein Server spielt nie zweimal zugleich ein; wer es noch einmal verlangt, sieht den laufenden Lauf. Der Lauf
+  lädt zuerst die Paketlisten und spielt dann ein, ohne Rückfragen; eigene Konfigurationsdateien bleiben. Unter
+  Proxmox läuft `dist-upgrade`, sonst `upgrade` mit neuen, aber ohne entfernte Pakete. Dienste, die nach dem Update
+  neu zu starten wären, werden nur genannt.
+- *Ausgabe:* Maschinist fragt alle drei Sekunden nach; die Ausgabe von apt läuft im Browser mit und bleibt im Auftrag
+  stehen. Bleibt der Server stumm (etwa weil er SSH erneuert), wartet Maschinist bis zu einer Viertelstunde.
+- *Neustart:* nie von selbst, nur auf Knopfdruck; der Server lehnt ihn ab, solange ein Lauf im Gang ist.
+
+Nicht gebaut (Teil 2): mehrere Server oder eine Gruppe in festgelegter Reihenfolge, Zeitplan und Wartungsfenster,
+Pakete zurückhalten, andere Paketverwalter als `apt`.
+
+Der Plan im Ganzen:
+
 - Anzeigen, was ansteht; Paketlisten neu laden.
 - Einspielen: alles oder nur Sicherheitsupdates; ein Server, eine Gruppe oder alle, in festgelegter Reihenfolge.
 - Der Lauf wird auf dem Zielserver als eigener Auftrag gestartet und läuft zu Ende, auch wenn die Verbindung
@@ -426,7 +447,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | gebaut (0.8.0). Geprüft gegen die Konsole des nachgestellten ipmitool und an drei echten Servern (Baureihen X12 und X13): Verbindung über den BMC und Anmeldung am Betriebssystem. Rest siehe Frage 17 |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
-| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | offen |
+| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Teil 1 gebaut (0.11.0): an einem Server Listen laden, einspielen, neu starten, mit Freigabe auf dem Server (Entscheid 15). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An keinem echten Server, siehe Frage 20. Offen: Teil 2 (Gruppen, Reihenfolge, Zeitplan, Pakete zurückhalten) |
 | E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
 | E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | offen |
@@ -478,3 +499,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 17 | Textkonsole an echten Geräten, Rest: Verbindung und Anmeldung am Betriebssystem gehen an drei Servern. Ungeprüft ist, ob Start und BIOS in der Konsole erscheinen, und die Knöpfe für Del, F2, F11 und F12: Sie senden die Schreibweise für die Terminalart VT-UTF8; ein BIOS mit anderer Einstellung versteht sie nicht | E5 |
 | 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |
 | 19 | Linux lesen an echten Servern, Rest: Drei Proxmox-Server (Debian 13) sind mit den gezeigten Befehlen eingerichtet und werden gelesen, samt der Belegung ihrer ZFS-Pools; das Skript lief auch im CI unter Ubuntu und von Hand unter Debian 13 auf ARM. Ungeprüft: Server mit eigener Einschränkung der SSH-Benutzer (`AllowUsers`), andere Distributionen, ein Server mit ausstehenden Sicherheitsupdates. Die Zahl der Updates stammt aus den Paketlisten, die der Server schon hat; neu geladen werden sie erst mit E8 | E7 |
+| 20 | Updates an echten Servern: `maschinist-pflegen` ist mit Root-Rechten nur im CI gelaufen (Ubuntu, x64 und ARM, mit wenigen Paketen). Ungeprüft: Debian und Proxmox (`dist-upgrade`), ein Lauf, der den SSH-Dienst selbst erneuert, ein grosser Lauf, der Neustart, und Server, deren Pakete beim Einspielen etwas fragen. Empfehlung: zuerst an einem Server ausprobieren, der kurz ausfallen darf | E8 |

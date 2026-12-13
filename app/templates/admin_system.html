@@ -120,6 +120,19 @@ chown {{ s.username }}: /home/{{ s.username }}/.ssh/authorized_keys && chmod 600
   <form class="actions left" method="post" action="/admin/systeme/{{ edit.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="ssh_test"><button class="btn">{{ t('sys.ssh_test') }}</button></form>
   {% endif %}
 
+  {% if ssh_trusted %}
+  <h3>{{ t('sys.ssh_step_update') }} {% if ssh_state and ssh_state.can_update %}<span class="tag state-new">{{ t('sys.ssh_update_on') }}</span>{% else %}<span class="tag grey">{{ t('sys.ssh_update_off') }}</span>{% endif %}</h3>
+  <p>{{ t('sys.ssh_update_text') }}</p>
+  <pre class="log wrap">command -v sudo >/dev/null || apt-get install -y sudo
+curl -fsS {{ ssh_base }}/static/maschinist-lesen.sh -o /usr/local/bin/maschinist-lesen || wget -qO /usr/local/bin/maschinist-lesen {{ ssh_base }}/static/maschinist-lesen.sh
+curl -fsS {{ ssh_base }}/static/maschinist-pflegen.sh -o /usr/local/sbin/maschinist-pflegen || wget -qO /usr/local/sbin/maschinist-pflegen {{ ssh_base }}/static/maschinist-pflegen.sh
+echo "{{ pflegen_hash }}  /usr/local/sbin/maschinist-pflegen" | sha256sum -c - || rm -f /usr/local/sbin/maschinist-pflegen
+chown root:root /usr/local/sbin/maschinist-pflegen && chmod 700 /usr/local/sbin/maschinist-pflegen
+echo '{{ s.username }} ALL=(root) NOPASSWD: /usr/local/sbin/maschinist-pflegen' > /etc/sudoers.d/maschinist
+chmod 440 /etc/sudoers.d/maschinist && visudo -cf /etc/sudoers.d/maschinist</pre>
+  <p class="hint">{{ t('sys.ssh_update_hint') }}</p>
+  {% endif %}
+
   <form class="section-form" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.access_delete_confirm') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_delete"><input type="hidden" name="kind" value="ssh">
     <p class="hint">{{ t('sys.access_changed', when=s.changed_at|dt) }}</p>

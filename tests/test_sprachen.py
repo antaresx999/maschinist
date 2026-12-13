@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import audit, hosts, i18n, ipmi, metrics, modules, notify, ssh, systems, tasks, watch
+from app import audit, hosts, i18n, ipmi, metrics, modules, notify, ssh, systems, tasks, updates, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -31,7 +31,7 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host|upd)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
@@ -42,6 +42,8 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"host.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending", "unconfirmed")}
     used |= {"host.cause_" + k for k, _ in ssh.CAUSES} | {"host.cause_script", "host.cause_unconfirmed"}
     used |= {"host.metric_" + k for k in ("load", "cpu", "mem", "swap", "disk")}
+    used |= {"upd.mode_" + m for m in updates.MODES} | {"upd.act_" + a for a in ("alles", "sicherheit", "neustart")}
+    used |= {"upd.act_text_" + a for a in ("alles", "sicherheit", "neustart")}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
     used |= {"ipmi.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending")} | {"ipmi.power_on", "ipmi.power_off"}

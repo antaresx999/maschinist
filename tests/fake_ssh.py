@@ -14,9 +14,14 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_FAILED=1    ein Dienst ist fehlgeschlagen, ein Neustart steht aus
   FAKE_SSH_NOAPT=1     der Server hat keinen Paketverwalter, den Maschinist kennt
   FAKE_SSH_OLD=1       auf dem Server liegt noch die erste Fassung von «maschinist-lesen» (ohne ZFS-Pools)
+  FAKE_SSH_LOCKED=1    das Einspielen ist auf dem Server nicht freigegeben
+  FAKE_SSH_STATE=<Datei>  darin merkt sich der nachgestellte Server seinen Update-Lauf und ob er neu gestartet wurde
+  FAKE_SSH_RC=<Zahl>   der Update-Lauf endet mit dieser Rückgabe statt mit 0
+  FAKE_SSH_FLAKY=1     jede zweite Nachfrage nach dem Stand scheitert (der SSH-Dienst wird gerade erneuert)
   FAKE_SSH_LOG=<Datei> schreibt jeden Aufruf in diese Datei
 """
 import base64
+import json
 import os
 import stat
 import sys
@@ -30,16 +35,17 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 2 lesen
+READ = """maschinist-lesen 3 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
 kernel=6.12.48+muster-amd64
 arch=x86_64
 hostname=muster1
-uptime=1040220
+uptime={uptime}
 cpus=8
 reboot={reboot}
+pflegen={pflegen}
 [load]
 1=0.42
 5=0.37
@@ -61,7 +67,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 1 updates
+UPDATES = """maschinist-lesen 3 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -72,6 +78,27 @@ linux-image-muster/stable-security,stable-updates 6.12.57-1 amd64 [upgradable fr
 neues-paket/stable 1.0-1 all
 [ende]
 """
+
+
+# Die Ausgabe eines Update-Laufs, wie apt sie schreibt – erfunden. Der nachgestellte Server gibt sie in kleinen Stücken
+# heraus, die mitten in einer Zeile und mitten in einem Zeichen enden.
+RUN_LOG = """== Paketlisten neu laden
+Hit:1 http://deb.beispiel.ch/debian stable InRelease
+Reading package lists...
+== Updates einspielen
+Reading package lists...
+Building dependency tree...
+The following packages will be upgraded:
+  libmuster3 linux-image-muster muster-werkzeug neues-paket
+4 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Setting up libmuster3 (3.0.17-1~deb13u2) ...
+Setting up muster-werkzeug (2.41-5) ...
+[Fortschritt] 75 % – Größe geprüft
+Setting up linux-image-muster (6.12.57-1) ...
+== Ein Neustart ist nötig.
+== Fertig, Rückgabe {rc}
+"""
+RUN_ID, STEP = "20261213-120000", 97
 
 
 def fail(text, code=255):
@@ -119,9 +146,9 @@ def main():
         else:
             options[arg] = args[index + 1]
             index += 2
-    if len(rest) != 2 or "-T" not in flags or options.get("-F") != "/dev/null" or options.get("BatchMode") != "yes":
+    if len(rest) not in (2, 3) or "-T" not in flags or options.get("-F") != "/dev/null" or options.get("BatchMode") != "yes":
         fail("usage: ssh … (unerwarteter Aufruf)")
-    address, verb = rest
+    address, verb, arg = rest[0], rest[1], rest[2] if len(rest) == 3 else None
     target = "{} port {}".format(address, options.get("-p", "22"))
     if os.environ.get("FAKE_SSH_DOWN") or address.startswith("192.0.2.9"):
         fail("ssh: connect to host {}: Connection refused".format(target))
@@ -155,16 +182,76 @@ def main():
         fail("{}@{}: Permission denied (publickey).".format(options.get("-l"), address))
     if os.environ.get("FAKE_SSH_NOSCRIPT"):
         fail("sh: 1: {}: not found".format(verb), 127)
-    if verb not in ("lesen", "updates"):
+    allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit"), "stand": "zahl"}
+    want = allowed.get(verb, False)
+    if want is False or (want is None) != (arg is None) or (want == "zahl" and not arg.isdigit()) or (isinstance(want, tuple) and arg not in want):
         fail("maschinist-lesen: Dieser Auftrag ist nicht erlaubt.", 64)
+    # was der nachgestellte Server sich merkt: seinen Update-Lauf und ob er seither neu gestartet wurde
+    memory = os.environ.get("FAKE_SSH_STATE")
+    state = {}
+    if memory and os.path.exists(memory):
+        with open(memory, encoding="utf-8") as fh:
+            state = json.load(fh)
+
+    def remember(**changes):
+        state.update(changes)
+        if memory:
+            with open(memory, "w", encoding="utf-8") as fh:
+                json.dump(state, fh)
+
+    locked = bool(os.environ.get("FAKE_SSH_LOCKED"))
+    log_bytes = RUN_LOG.format(rc=os.environ.get("FAKE_SSH_RC", "0")).encode("utf-8")
+    shown = min(len(log_bytes), state.get("asked", 0) * STEP) if state.get("run") else 0
+    running = bool(state.get("run")) and shown < len(log_bytes)
+    finished = bool(state.get("run")) and not running
+    if verb in ("listen", "neustart", "einspielen", "stand"):
+        if locked:
+            fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
+        head = "maschinist-lesen 3 {}\n".format(verb)
+        if verb == "listen":
+            remember(listed=True)
+            sys.stdout.write(head + "rueckgabe=0\n[ausgabe]\nHit:1 http://deb.beispiel.ch/debian stable InRelease\nReading package lists...\n[ende]\n")
+        elif verb == "einspielen":
+            if running:
+                sys.stdout.write(head + "auftrag={}\nneu=0\n[ende]\n".format(state["run"]))
+            else:
+                remember(run=RUN_ID, mode=arg, asked=0)
+                sys.stdout.write(head + "auftrag={}\nneu=1\n[ende]\n".format(RUN_ID))
+        elif verb == "neustart":
+            if running:
+                fail("maschinist-pflegen: Es läuft gerade ein Update – kein Neustart.", 75)
+            remember(rebooted=True)
+            sys.stdout.write(head + "neustart=geplant\n[ende]\n")
+        else:
+            if not state.get("run"):
+                sys.stdout.write(head + "auftrag=\n[ende]\n")
+                return
+            asked = state.get("asked", 0) + 1
+            remember(asked=asked)
+            if os.environ.get("FAKE_SSH_FLAKY") and asked % 2 == 0:
+                fail("ssh: connect to host {}: Connection refused".format(target))
+            shown = min(len(log_bytes), asked * STEP)
+            start = min(int(arg), shown)
+            lines = ["auftrag=" + state["run"], "laeuft={}".format(1 if shown < len(log_bytes) else 0)]
+            if shown >= len(log_bytes):
+                lines.append("rueckgabe=" + os.environ.get("FAKE_SSH_RC", "0"))
+            lines += ["bis={}".format(shown), "gesamt={}".format(shown)]
+            sys.stdout.flush()
+            sys.stdout.buffer.write((head + "\n".join(lines) + "\n[ausgabe]\n").encode("utf-8") + log_bytes[start:shown] + b"\n[ende]\n")
+        return
+    done = finished and os.environ.get("FAKE_SSH_RC", "0") == "0"        # ein gelungener Lauf: nichts steht mehr aus
     if verb == "updates":
-        text = UPDATES.split("[packages]")[0].replace("manager=apt", "manager=") + "[ende]\n" if os.environ.get("FAKE_SSH_NOAPT") else UPDATES
+        none = UPDATES.split("[packages]")[0] + "[packages]\n[ende]\n"
+        text = none.replace("manager=apt", "manager=") if os.environ.get("FAKE_SSH_NOAPT") else none if done else UPDATES
     else:
         full, bad = bool(os.environ.get("FAKE_SSH_FULL")), bool(os.environ.get("FAKE_SSH_FAILED"))
+        rebooted = bool(state.get("rebooted"))
         text = READ.format(used=1027604480 if full else 314572800, free=20971520 if full else 734003200,
-                           failed="muster-dienst.service\n" if bad else "", reboot=1 if bad else 0)
+                           failed="muster-dienst.service\n" if bad else "", reboot=1 if bad or (done and not rebooted) else 0,
+                           uptime=60 if rebooted else 1040220, pflegen=0 if locked else 1)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 2 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("maschinist-lesen 3 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("pflegen=1\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]
     sys.stdout.write(text)

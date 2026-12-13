@@ -1,27 +1,69 @@
 #!/bin/sh
 # maschinist-lesen – das einzige Programm, das Maschinist auf diesem Server starten darf.
 #
-# Es gibt Kennzahlen des Servers aus und ändert nichts. Der Benutzer, mit dem sich Maschinist anmeldet, ist in seiner
-# Datei authorized_keys fest an dieses Programm gebunden (command="/usr/local/bin/maschinist-lesen"); was Maschinist
-# verlangt, steht in SSH_ORIGINAL_COMMAND und wird nur angenommen, wenn es hier in der Liste steht.
+# Der Benutzer, mit dem sich Maschinist anmeldet, ist in seiner Datei authorized_keys fest an dieses Programm gebunden
+# (command="/usr/local/bin/maschinist-lesen"); was Maschinist verlangt, steht in SSH_ORIGINAL_COMMAND und wird nur
+# angenommen, wenn es hier in der Liste steht.
 #
-# Aufträge:
+# Aufträge, die nur lesen und nichts ändern:
 #   lesen     Betriebssystem, Last, Prozessor, Arbeitsspeicher, Platten, fehlgeschlagene Dienste (dauert gut eine Sekunde)
 #   updates   ausstehende Updates nach den Paketlisten, die der Server schon hat (lädt nichts neu)
+#
+# Aufträge, die etwas ändern – nur, wenn der Server sie eigens freigibt (sudo-Regel für maschinist-pflegen):
+#   listen                         Paketlisten neu laden
+#   einspielen alles|sicherheit    Updates einspielen, als eigener Lauf auf dem Server
+#   stand <Stelle>                 Stand und Ausgabe dieses Laufs
+#   neustart                       den Server neu starten
+# Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
+# einmal prüft.
 #
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=2
+VERSION=3
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
+PFLEGEN=/usr/local/sbin/maschinist-pflegen
+REGEL=/etc/sudoers.d/maschinist
 
-verb=${SSH_ORIGINAL_COMMAND:-${1:-lesen}}
-case "$verb" in
-    lesen|updates) ;;
-    *) echo "maschinist-lesen: Dieser Auftrag ist nicht erlaubt." >&2; exit 64 ;;
+deny() {
+    echo "maschinist-lesen: Dieser Auftrag ist nicht erlaubt." >&2
+    exit 64
+}
+
+# Was ssh verlangt, gilt – in Wörter geteilt, ohne dass die Shell darin etwas auflöst.
+set -f
+if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+    # shellcheck disable=SC2086
+    set -- $SSH_ORIGINAL_COMMAND
+fi
+[ "$#" -gt 0 ] || set -- lesen
+verb=$1
+arg=${2:-}
+pflegen=
+case "$#:$verb:$arg" in
+    1:lesen:|1:updates:) ;;
+    1:listen:|1:neustart:) pflegen=1 ;;
+    2:einspielen:alles|2:einspielen:sicherheit) pflegen=1 ;;
+    2:stand:*)
+        case "$arg" in ''|*[!0-9]*) deny ;; esac
+        [ "${#arg}" -le 12 ] || deny
+        pflegen=1 ;;
+    *) deny ;;
 esac
+# Ist das Einspielen freigegeben? Beide Dateien richtet der Administrator des Servers ein.
+freigegeben=0
+if [ -e "$PFLEGEN" ] && [ -e "$REGEL" ] && command -v sudo >/dev/null 2>&1; then freigegeben=1; fi
+
+if [ -n "$pflegen" ]; then
+    if [ "$freigegeben" != 1 ]; then
+        echo "maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben." >&2
+        exit 65
+    fi
+    echo "maschinist-lesen $VERSION $verb"
+    exec sudo -n "$PFLEGEN" "$@"
+fi
 echo "maschinist-lesen $VERSION $verb"
 
 if [ "$verb" = "lesen" ]; then
@@ -35,6 +77,7 @@ if [ "$verb" = "lesen" ]; then
     if [ -r /proc/uptime ]; then read -r up _ < /proc/uptime; echo "uptime=${up%%.*}"; fi
     echo "cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
     if [ -e /run/reboot-required ] || [ -e /var/run/reboot-required ]; then echo "reboot=1"; else echo "reboot=0"; fi
+    echo "pflegen=$freigegeben"
 
     echo "[load]"
     if [ -r /proc/loadavg ]; then read -r one five fifteen _ < /proc/loadavg; echo "1=$one"; echo "5=$five"; echo "15=$fifteen"; fi

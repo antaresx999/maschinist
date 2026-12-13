@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ t('upd.act_' ~ action) }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> › <a href="/systeme/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head"><h1>{{ t('upd.act_' ~ action) }}: {{ entry.name }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ t(error) }}</div>{% endif %}
+<form class="card narrow danger-zone" method="post" action="/systeme/{{ entry.id }}/eingriff">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="{{ action }}">
+  <p>{{ t('upd.act_text_' ~ action) }}</p>
+  <div class="kv">
+    <span>{{ t('audit.system') }}</span><b>{{ entry.name }}</b>
+    <span>{{ t('sys.ssh_address') }}</span><b class="mono">{{ entry.ssh_address }}</b>
+    {% if action != 'neustart' %}<span>{{ t('host.updates') }}</span><b>{{ entry.n_security if action == 'sicherheit' else entry.n_updates }}{% if entry.updates_at %} <span class="sub">{{ t('ipmi.checked', when=entry.updates_at|dt) }}</span>{% endif %}</b>{% endif %}
+    <span>{{ t('host.reboot') }}</span><b>{{ t('host.yes') if entry.data.os.reboot else t('host.no') }}</b>
+  </div>
+  <label>{{ t('ipmi.act_type_name', name=entry.name) }}<input name="name" required autocomplete="off" autocapitalize="none" spellcheck="false" autofocus></label>
+  <p class="hint">{{ t('upd.act_logged') }}</p>
+  <div class="actions">
+    <a class="btn" href="/systeme/{{ entry.id }}#updates">{{ t('users.cancel') }}</a>
+    <button class="btn danger">{{ t('upd.act_' ~ action) }}</button>
+  </div>
+</form>
+{% endblock %}

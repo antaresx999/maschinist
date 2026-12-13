@@ -97,7 +97,7 @@
 <div class="card"><ul class="plain-list">{% for unit in d.failed %}<li class="mono">{{ unit }}</li>{% endfor %}</ul></div>
 {% else %}<p class="muted">{{ t('host.no_failed') }}</p>{% endif %}
 
-<div class="section-row"><h2>{{ t('host.updates') }}{% if entry.updates_at %} <span class="tag {{ 'grey' if not entry.n_updates }}">{{ entry.n_updates }}</span>{% if entry.n_security %} <span class="tag level-warning">{{ t('host.security_n', n=entry.n_security) }}</span>{% endif %}{% endif %}</h2></div>
+<div class="section-row" id="updates"><h2>{{ t('host.updates') }}{% if entry.updates_at %} <span class="tag {{ 'grey' if not entry.n_updates }}">{{ entry.n_updates }}</span>{% if entry.n_security %} <span class="tag level-warning">{{ t('host.security_n', n=entry.n_security) }}</span>{% endif %}{% endif %}</h2></div>
 {% if not entry.updates_at %}
 <p class="muted">{{ t('host.updates_pending') }}</p>
 {% elif not entry.manager %}
@@ -115,6 +115,35 @@
   </tbody>
 </table></div>
 {% else %}<p class="muted">{{ t('host.updates_none') }}</p>{% endif %}
+{% endif %}
+
+{% if can_write and entry.manager %}
+<div class="card">
+  <h2>{{ t('upd.title') }}</h2>
+  {% if entry.can_update %}
+  <p class="muted">{{ t('upd.text') }}</p>
+  <div class="actions left wrap">
+    <form method="post" action="/systeme/{{ entry.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('upd.lists') }}</button></form>
+    <a class="btn {{ 'primary' if entry.n_updates }}" href="/systeme/{{ entry.id }}/eingriff?art=alles">{{ t('upd.act_alles') }}{% if entry.n_updates %} ({{ entry.n_updates }}){% endif %}</a>
+    {% if entry.n_security %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=sicherheit">{{ t('upd.act_sicherheit') }} ({{ entry.n_security }})</a>{% endif %}
+    <a class="btn {{ 'danger' if d.os.reboot }}" href="/systeme/{{ entry.id }}/eingriff?art=neustart">{{ t('upd.act_neustart') }}</a>
+  </div>
+  {% else %}
+  <p class="muted">{{ t('upd.locked') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
+  {% endif %}
+  {% if runs %}
+  <h3>{{ t('upd.runs') }}</h3>
+  <table class="table">
+    <tbody>
+    {% for run in runs %}
+    <tr><td class="nowrap"><a href="/systeme/{{ entry.id }}/lauf/{{ run.id }}">{{ run.created_at|dt }}</a></td><td>{{ t('upd.mode_' ~ run.title) }}</td>
+      <td><span class="tag {{ 'state-new' if run.state == 'done' else 'state-error' if run.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ run.state) }}</span></td>
+      <td class="hide-sm sub">{{ run.username }}</td><td class="hide-sm sub">{{ run.result }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
 {% endif %}
 {% endif %}
 {% endblock %}

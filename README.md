@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7) und das Einspielen von Updates an einem Server (E8, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -154,6 +154,18 @@ Zugänge» beim System:
    was der Server selbst nennt. Ohne Bestätigung verbindet sich Maschinist nicht, und zeigt der Server später einen
    anderen Schlüssel, auch nicht.
 3. **Verbindung prüfen.**
+
+### Updates einspielen
+
+Ab Werk kann Maschinist auf einem Server nur lesen. Gibt der Server es frei (vierter Schritt beim Zugang), kann es
+dort die Paketlisten neu laden, alle Updates oder nur die Sicherheitsupdates einspielen und den Server neu starten.
+
+- Die Freigabe ist eine sudo-Regel für genau ein Programm, [app/static/maschinist-pflegen.sh](app/static/maschinist-pflegen.sh),
+  das als root läuft und nur diese Aufträge kennt. Maschinist nennt beim Einrichten seine Prüfsumme.
+- Einspielen und Neustart verlangen den eingetippten Namen des Systems und stehen im Protokoll.
+- Ein Update läuft auf dem Server als eigener Dienst und zu Ende, auch wenn die Verbindung abbricht. Die Ausgabe
+  läuft im Browser mit. Eigene Konfigurationsdateien bleiben; unter Proxmox läuft `dist-upgrade`.
+- Neu gestartet wird nie von selbst.
 
 ## Störungen und Meldungen
 

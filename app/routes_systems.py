@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, bmc, console, db, hosts, notify, ssh, systems
+from . import audit, bmc, console, db, hosts, notify, ssh, systems, updates
 from .security import require_csrf
 from .web import client_ip, flash, render, require_admin, tr
 
@@ -30,7 +30,7 @@ def _form_page(request, conn, row, values=None, error=None, status=200):
            "ssh_public": ssh.public_key(conn) if row else "", "ssh_base": base,
            "ssh_seen": {"kind": seen.split(" ")[0], "print": ssh.fingerprint(seen)} if seen else None,
            "ssh_trusted": {"kind": trusted.split(" ")[0], "print": ssh.fingerprint(trusted)} if trusted else None,
-           "ssh_state": hosts.state(conn, row["id"]) if ssh_access else None,
+           "ssh_state": hosts.state(conn, row["id"]) if ssh_access else None, "pflegen_hash": updates.script_hash(),
            "maintenance": (values or {}).get("maintenance_until", "") if values else systems.local_from_utc((row or {}).get("maintenance_until")),
            "accesses": systems.accesses(conn, row["id"]) if row else {}, "kinds": systems.KINDS}
     return render(request, "admin_system.html", ctx, status=status)
