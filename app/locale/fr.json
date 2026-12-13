@@ -794,7 +794,7 @@
   "upd.act_alles": "Installer toutes les mises à jour",
   "upd.act_sicherheit": "Installer seulement les mises à jour de sécurité",
   "upd.act_neustart": "Redémarrer le serveur",
-  "upd.act_text_alles": "Le serveur recharge ses listes de paquets et installe toutes les mises à jour en attente. Les services mis à jour redémarrent; le travail en cours sur le serveur peut être brièvement interrompu. Sous Proxmox, «dist-upgrade» est exécuté.",
+  "upd.act_text_alles": "Le serveur recharge ses listes de paquets et installe les mises à jour en attente. Il ne supprime aucun paquet – ce qui l'exigerait est retenu par apt (sauf sous Proxmox, où «dist-upgrade» est exécuté). Les services mis à jour redémarrent; le travail en cours sur le serveur peut être brièvement interrompu.",
   "upd.act_text_sicherheit": "Le serveur recharge ses listes de paquets et n'installe que les mises à jour provenant d'une source de mises à jour de sécurité. Tout le reste reste tel quel.",
   "upd.act_text_neustart": "Le serveur redémarre dans trois secondes. Tout ce qui s'y exécute est arrêté – sur un serveur Proxmox, ses conteneurs et machines virtuelles aussi. Tant qu'une mise à jour est en cours, le serveur refuse le redémarrage.",
   "upd.mode_alles": "toutes les mises à jour",
@@ -828,5 +828,14 @@
   "sys.ssh_update_off": "non autorisée",
   "sys.ssh_update_text": "Sans cette étape, Maschinist ne peut que lire sur le serveur. Avec elle, il peut recharger les listes de paquets, installer les mises à jour et redémarrer le serveur – via un second programme, «maschinist-pflegen», qui s'exécute en tant que root et ne connaît que ces tâches. À exécuter sur le serveur en tant que root:",
   "sys.ssh_update_hint": "La première ligne installe «sudo» s'il manque (par défaut sous Proxmox). La quatrième compare le programme récupéré à la somme de contrôle indiquée ici par Maschinist et le supprime si elle ne correspond pas. Pour annuler: supprimer le fichier /etc/sudoers.d/maschinist.",
-  "upd.act_logged": "La tâche part immédiatement vers le serveur et est consignée avec ton nom dans le journal."
+  "upd.act_logged": "La tâche part immédiatement vers le serveur et est consignée avec ton nom dans le journal.",
+  "host.kept": "retenu",
+  "upd.act_voll": "Installer complètement",
+  "upd.act_text_voll": "Le serveur recharge ses listes de paquets et installe toutes les mises à jour – y compris celles qu'apt retient sinon. Pour cela, apt peut supprimer d'autres paquets ou les remplacer par de nouveaux («dist-upgrade»). Ce qu'il supprime figure dans la sortie de l'exécution.",
+  "upd.mode_voll": "complet",
+  "upd.kept": "apt en retient {n}: pour les installer, il devrait supprimer ou remplacer d'autres paquets. «Installer toutes les mises à jour» les laisse; «Installer complètement» les inclut.",
+  "upd.kept_n": "dont retenus: {n}",
+  "upd.kept_old": "Seule la version plus récente du programme «maschinist-pflegen» connaît l'exécution complète.",
+  "upd.pflegen_old": "Le serveur contient une version de «maschinist-pflegen» plus ancienne que celle fournie par Maschinist. Les commandes de mise à jour se trouvent dans l'accès (étape 4).",
+  "sys.ssh_pflegen_old": "Le serveur contient une version plus ancienne de «maschinist-pflegen». Exécute à nouveau les commandes ci-dessous pour mettre à jour les deux programmes."
 }

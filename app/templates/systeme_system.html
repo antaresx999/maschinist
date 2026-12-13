@@ -109,7 +109,7 @@
   <thead><tr><th>{{ t('host.package') }}</th><th class="hide-sm">{{ t('host.installed') }}</th><th>{{ t('host.available') }}</th><th class="hide-sm">{{ t('host.suite') }}</th></tr></thead>
   <tbody>
   {% for p in entry.packages %}
-  <tr><td><b>{{ p.name }}</b>{% if p.security %} <span class="tag level-warning">{{ t('host.security') }}</span>{% endif %}</td>
+  <tr><td><b>{{ p.name }}</b>{% if p.security %} <span class="tag level-warning">{{ t('host.security') }}</span>{% endif %}{% if p.kept %} <span class="tag grey">{{ t('host.kept') }}</span>{% endif %}</td>
     <td class="hide-sm mono">{{ p.from or '–' }}</td><td class="mono">{{ p.version }}</td><td class="hide-sm sub">{{ p.suite }}</td></tr>
   {% endfor %}
   </tbody>
@@ -126,8 +126,11 @@
     <form method="post" action="/systeme/{{ entry.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('upd.lists') }}</button></form>
     <a class="btn {{ 'primary' if entry.n_updates }}" href="/systeme/{{ entry.id }}/eingriff?art=alles">{{ t('upd.act_alles') }}{% if entry.n_updates %} ({{ entry.n_updates }}){% endif %}</a>
     {% if entry.n_security %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=sicherheit">{{ t('upd.act_sicherheit') }} ({{ entry.n_security }})</a>{% endif %}
+    {% if entry.n_kept and entry.can_full %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=voll">{{ t('upd.act_voll') }} ({{ entry.n_kept }})</a>{% endif %}
     <a class="btn {{ 'danger' if d.os.reboot }}" href="/systeme/{{ entry.id }}/eingriff?art=neustart">{{ t('upd.act_neustart') }}</a>
   </div>
+  {% if entry.n_kept %}<p class="hint">{{ t('upd.kept', n=entry.n_kept) }}{% if not entry.can_full %} {{ t('upd.kept_old') }}{% endif %}</p>{% endif %}
+  {% if entry.pflegen_old %}<p class="hint">{{ t('upd.pflegen_old') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>{% endif %}
   {% else %}
   <p class="muted">{{ t('upd.locked') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
   {% endif %}

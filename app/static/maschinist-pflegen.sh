@@ -6,18 +6,20 @@
 #     maschinist ALL=(root) NOPASSWD: /usr/local/sbin/maschinist-pflegen
 # Es nimmt nur die Aufträge an, die hier stehen, und prüft jede Angabe selbst noch einmal:
 #   listen                         Paketlisten neu laden (apt-get update)
-#   einspielen alles|sicherheit    Updates einspielen – als eigener Dienst von systemd, der zu Ende läuft, auch wenn
-#                                  die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
+#   einspielen alles|sicherheit|voll   Updates einspielen – als eigener Dienst von systemd, der zu Ende läuft, auch
+#                                  wenn die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
 #   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
 #
-# Beim Einspielen bleiben eigene Konfigurationsdateien, wie sie sind; Rückfragen der Pakete gibt es keine. Unter
-# Proxmox läuft «dist-upgrade», wie Proxmox es verlangt, sonst «upgrade» mit neuen, aber ohne entfernte Pakete.
+# Beim Einspielen bleiben eigene Konfigurationsdateien, wie sie sind; Rückfragen der Pakete gibt es keine.
+# «alles» entfernt keine Pakete (upgrade mit neuen Paketen) – ausser unter Proxmox, das «dist-upgrade» verlangt.
+# «voll» ist überall «dist-upgrade»: Es spielt auch ein, was apt sonst zurückhält, weil dafür andere Pakete entfernt
+# oder ersetzt werden müssen. «sicherheit» spielt nur ein, was aus einer Quelle für Sicherheitsupdates stammt.
 # Stand und Ausgabe der Läufe liegen unter /var/lib/maschinist-pflegen; die zehn jüngsten bleiben.
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=1
+VERSION=2
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -43,13 +45,13 @@ arg=${2:-}
 case "$#:$verb" in
     1:listen|1:neustart) ;;
     2:einspielen)
-        case "$arg" in alles|sicherheit) ;; *) deny ;; esac ;;
+        case "$arg" in alles|sicherheit|voll) ;; *) deny ;; esac ;;
     2:stand)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny ;;
     3:_lauf)        # so ruft sich das Programm selbst auf, als Dienst von systemd
         case "$2" in ''|*[!0-9-]*) deny ;; esac
-        case "$3" in alles|sicherheit) ;; *) deny ;; esac ;;
+        case "$3" in alles|sicherheit|voll) ;; *) deny ;; esac ;;
     *) deny ;;
 esac
 
@@ -119,6 +121,11 @@ if [ "$verb" = _lauf ]; then
                 apt-get $opts install --only-upgrade $pkgs
                 rc=$?
             fi
+        elif [ "$mode" = voll ]; then
+            echo "== Updates vollständig einspielen (dist-upgrade)"
+            # shellcheck disable=SC2086
+            apt-get $opts dist-upgrade
+            rc=$?
         elif command -v pveversion >/dev/null 2>&1; then
             echo "== Updates einspielen (Proxmox: dist-upgrade)"
             # shellcheck disable=SC2086

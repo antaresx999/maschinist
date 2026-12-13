@@ -794,7 +794,7 @@
   "upd.act_alles": "Install all updates",
   "upd.act_sicherheit": "Install security updates only",
   "upd.act_neustart": "Reboot the server",
-  "upd.act_text_alles": "The server reloads its package lists and installs all pending updates. Services that an update renews are restarted; work in progress on the server may be interrupted briefly. On Proxmox “dist-upgrade” is run.",
+  "upd.act_text_alles": "The server reloads its package lists and installs the pending updates. It removes no packages – whatever would require that is kept back by apt (except on Proxmox, where “dist-upgrade” is run). Services that an update renews are restarted; work in progress on the server may be interrupted briefly.",
   "upd.act_text_sicherheit": "The server reloads its package lists and installs only the updates that come from a security source. Everything else stays as it is.",
   "upd.act_text_neustart": "The server reboots in three seconds. Everything running on it is stopped – on a Proxmox server its containers and virtual machines too. While an update is running, the server refuses the reboot.",
   "upd.mode_alles": "all updates",
@@ -828,5 +828,14 @@
   "sys.ssh_update_off": "not enabled",
   "sys.ssh_update_text": "Without this step Maschinist can only read on the server. With it, it may reload the package lists, install updates and reboot the server – through a second program, “maschinist-pflegen”, which runs as root and knows only these jobs. Run on the server as root:",
   "sys.ssh_update_hint": "The first line installs “sudo” if it is missing (as on Proxmox by default). The fourth compares the fetched program with the checksum Maschinist states here and deletes it if it does not match. To revoke: delete the file /etc/sudoers.d/maschinist.",
-  "upd.act_logged": "The job goes to the server at once and is logged with your name."
+  "upd.act_logged": "The job goes to the server at once and is logged with your name.",
+  "host.kept": "kept back",
+  "upd.act_voll": "Install fully",
+  "upd.act_text_voll": "The server reloads its package lists and installs all updates – including those apt otherwise keeps back. To do so apt may remove other packages or replace them with new ones (“dist-upgrade”). What it removes is shown in the output of the run.",
+  "upd.mode_voll": "full",
+  "upd.kept": "apt keeps {n} of them back: to install them it would have to remove or replace other packages. “Install all updates” leaves them; “Install fully” includes them.",
+  "upd.kept_n": "kept back: {n}",
+  "upd.kept_old": "Only the newer version of the program “maschinist-pflegen” knows the full run.",
+  "upd.pflegen_old": "The server has an older version of “maschinist-pflegen” than the one Maschinist ships. The commands to renew it are in the access (step 4).",
+  "sys.ssh_pflegen_old": "The server has an older version of “maschinist-pflegen”. Run the commands below again to renew both programs."
 }

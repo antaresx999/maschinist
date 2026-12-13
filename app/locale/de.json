@@ -794,7 +794,7 @@
   "upd.act_alles": "Alle Updates einspielen",
   "upd.act_sicherheit": "Nur Sicherheitsupdates einspielen",
   "upd.act_neustart": "Server neu starten",
-  "upd.act_text_alles": "Der Server lädt seine Paketlisten neu und spielt alle ausstehenden Updates ein. Dienste, die ein Update erneuert, starten dabei neu; laufende Arbeit auf dem Server kann kurz unterbrochen werden. Unter Proxmox läuft «dist-upgrade».",
+  "upd.act_text_alles": "Der Server lädt seine Paketlisten neu und spielt die ausstehenden Updates ein. Pakete entfernt er dabei nicht – was das verlangte, hält apt zurück (ausser unter Proxmox, wo «dist-upgrade» läuft). Dienste, die ein Update erneuert, starten neu; laufende Arbeit auf dem Server kann kurz unterbrochen werden.",
   "upd.act_text_sicherheit": "Der Server lädt seine Paketlisten neu und spielt nur die Updates ein, die aus einer Quelle für Sicherheitsupdates stammen. Alles andere bleibt, wie es ist.",
   "upd.act_text_neustart": "Der Server startet in drei Sekunden neu. Alles, was auf ihm läuft, wird beendet – bei einem Proxmox-Server auch seine Container und virtuellen Maschinen. Solange ein Update läuft, lehnt der Server den Neustart ab.",
   "upd.mode_alles": "alle Updates",
@@ -828,5 +828,14 @@
   "sys.ssh_update_off": "nicht freigegeben",
   "sys.ssh_update_text": "Ohne diesen Schritt kann Maschinist auf dem Server nur lesen. Mit ihm darf es die Paketlisten neu laden, Updates einspielen und den Server neu starten – über ein zweites Programm, «maschinist-pflegen», das als root läuft und nur diese Aufträge kennt. Auf dem Server als root ausführen:",
   "sys.ssh_update_hint": "Die erste Zeile richtet «sudo» ein, falls es fehlt (bei Proxmox ab Werk). Die vierte vergleicht das geholte Programm mit der Prüfsumme, die Maschinist hier nennt, und löscht es, wenn sie nicht stimmt. Zurücknehmen: die Datei /etc/sudoers.d/maschinist löschen.",
-  "upd.act_logged": "Der Auftrag geht sofort an den Server und steht mit deinem Namen im Protokoll."
+  "upd.act_logged": "Der Auftrag geht sofort an den Server und steht mit deinem Namen im Protokoll.",
+  "host.kept": "zurückgehalten",
+  "upd.act_voll": "Vollständig einspielen",
+  "upd.act_text_voll": "Der Server lädt seine Paketlisten neu und spielt alle Updates ein – auch die, die apt sonst zurückhält. Dafür darf apt andere Pakete entfernen oder durch neue ersetzen («dist-upgrade»). Was es entfernt, steht in der Ausgabe des Laufs.",
+  "upd.mode_voll": "vollständig",
+  "upd.kept": "{n} davon hält apt zurück: Um sie einzuspielen, müsste es andere Pakete entfernen oder ersetzen. «Alle Updates einspielen» lässt sie liegen; «Vollständig einspielen» nimmt sie mit.",
+  "upd.kept_n": "davon zurückgehalten: {n}",
+  "upd.kept_old": "Den vollständigen Lauf kennt erst die neuere Fassung des Programms «maschinist-pflegen».",
+  "upd.pflegen_old": "Auf dem Server liegt eine ältere Fassung von «maschinist-pflegen», als Maschinist mitbringt. Die Befehle zum Erneuern stehen beim Zugang (Schritt 4).",
+  "sys.ssh_pflegen_old": "Auf dem Server liegt eine ältere Fassung von «maschinist-pflegen». Führe die Befehle unten noch einmal aus, um beide Programme zu erneuern."
 }

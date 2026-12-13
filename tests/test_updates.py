@@ -188,6 +188,45 @@ def test_neustart(admin, clean, remote):
     assert hosts.poll(sid, force=True) is True and state(sid)["data"]["os"]["reboot"] is False and state(sid)["data"]["os"]["uptime"] == 60
 
 
+def test_vollstaendig_einspielen(admin, clean, remote, monkeypatch):
+    """Was apt zurückhält, weil dafür andere Pakete weichen müssten, lässt «alles» liegen; «voll» nimmt es mit."""
+    monkeypatch.setenv("FAKE_SSH_KEPT", "1")
+    sid = server(admin)
+    entry = state(sid)
+    assert (entry["n_updates"], entry["n_kept"], entry["can_full"], entry["pflegen_old"]) == (4, 1, True, False)
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "zurückgehalten" in html and "1 davon hält apt zurück" in html and "Vollständig einspielen (1)" in html
+    first = int(act(admin, sid, "alles", "Server Linux").headers["location"].rsplit("/", 1)[1])
+    assert tasks.run_job(first) == "done"
+    entry = state(sid)
+    assert (entry["n_updates"], entry["n_kept"]) == (1, 1) and [p["name"] for p in entry["packages"]] == ["muster-werkzeug"]
+    r = admin.get("/systeme/{}/eingriff?art=voll".format(sid))
+    assert "Vollständig einspielen: Server Linux" in r.text and "dist-upgrade" in r.text and "davon zurückgehalten: 1" in r.text
+    second = int(act(admin, sid, "voll", "Server Linux").headers["location"].rsplit("/", 1)[1])
+    assert second != first and tasks.run_job(second) == "done" and json.loads(remote.read_text())["mode"] == "voll"
+    assert state(sid)["n_updates"] == 0 and last_audit(4)[0][:2] == ("host_update", 1)
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Vollständig einspielen" not in html and "vollständig" in html           # kein Knopf mehr; der Lauf steht in der Liste
+
+    # auf dem Server liegt noch die erste Fassung von maschinist-pflegen: Sie kennt «voll» nicht
+    remote.unlink()
+    monkeypatch.setenv("FAKE_SSH_PFLEGEN", "1")
+    assert hosts.poll(sid, force=True) is True
+    entry = state(sid)
+    assert entry["can_update"] and not entry["can_full"] and entry["pflegen_old"] and entry["n_kept"] == 1
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Vollständig einspielen (" not in html and "kennt erst die neuere Fassung" in html and "ältere Fassung von «maschinist-pflegen»" in html
+    assert admin.get("/systeme/{}/eingriff?art=voll".format(sid)).status_code == 404
+    assert act(admin, sid, "voll", "Server Linux").status_code == 400
+    assert "Führe die Befehle unten noch einmal aus" in admin.get(page(sid)).text
+    # eine Lesung von früher (0.11.0) vermerkt die Freigabe noch als ja/nein: Sie gilt als erste Fassung
+    with db.get() as conn:
+        raw = json.loads(conn.execute("SELECT data FROM host_state WHERE system_id=?", (sid,)).fetchone()[0])
+        raw["os"]["pflegen"] = True
+        conn.execute("UPDATE host_state SET data=? WHERE system_id=?", (json.dumps(raw), sid))
+    assert state(sid)["can_update"] and not state(sid)["can_full"]
+
+
 def test_rechte(admin, clean, make_user, remote):
     sid = server(admin)
     job_id = int(act(admin, sid, "alles", "Server Linux").headers["location"].rsplit("/", 1)[1])
@@ -215,7 +254,7 @@ def test_skripte_ohne_freigabe():
     assert subprocess.run(["sh", "-n", str(root)]).returncode == 0
     env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
     # ohne Freigabe (hier liegt kein maschinist-pflegen) weist der Torwächter alles ab, was etwas ändert
-    for verb in ("listen", "einspielen alles", "einspielen sicherheit", "stand 0", "neustart"):
+    for verb in ("listen", "einspielen alles", "einspielen sicherheit", "einspielen voll", "stand 0", "neustart"):
         out = subprocess.run(["sh", str(gate)], capture_output=True, text=True, env=dict(env, SSH_ORIGINAL_COMMAND=verb))
         assert out.returncode == ssh.LOCKED and out.stdout == "" and "nicht freigegeben" in out.stderr, verb
     out = subprocess.run(["sh", str(gate)], capture_output=True, text=True, env=dict(env, SSH_ORIGINAL_COMMAND="lesen"))

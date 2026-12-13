@@ -794,7 +794,7 @@
   "upd.act_alles": "Installa tutti gli aggiornamenti",
   "upd.act_sicherheit": "Installa solo gli aggiornamenti di sicurezza",
   "upd.act_neustart": "Riavvia il server",
-  "upd.act_text_alles": "Il server ricarica le liste dei pacchetti e installa tutti gli aggiornamenti in sospeso. I servizi aggiornati vengono riavviati; il lavoro in corso sul server può essere brevemente interrotto. Con Proxmox viene eseguito «dist-upgrade».",
+  "upd.act_text_alles": "Il server ricarica le liste dei pacchetti e installa gli aggiornamenti in sospeso. Non rimuove pacchetti – ciò che lo richiederebbe viene trattenuto da apt (tranne con Proxmox, dove viene eseguito «dist-upgrade»). I servizi aggiornati vengono riavviati; il lavoro in corso sul server può essere brevemente interrotto.",
   "upd.act_text_sicherheit": "Il server ricarica le liste dei pacchetti e installa solo gli aggiornamenti provenienti da una fonte di aggiornamenti di sicurezza. Tutto il resto resta com'è.",
   "upd.act_text_neustart": "Il server si riavvia tra tre secondi. Tutto ciò che vi è in esecuzione viene terminato – su un server Proxmox anche i suoi container e le macchine virtuali. Finché è in corso un aggiornamento, il server rifiuta il riavvio.",
   "upd.mode_alles": "tutti gli aggiornamenti",
@@ -828,5 +828,14 @@
   "sys.ssh_update_off": "non abilitata",
   "sys.ssh_update_text": "Senza questo passo Maschinist può solo leggere sul server. Con esso può ricaricare le liste dei pacchetti, installare gli aggiornamenti e riavviare il server – tramite un secondo programma, «maschinist-pflegen», che gira come root e conosce solo questi incarichi. Da eseguire sul server come root:",
   "sys.ssh_update_hint": "La prima riga installa «sudo» se manca (in Proxmox di fabbrica). La quarta confronta il programma scaricato con il checksum indicato qui da Maschinist e lo elimina se non coincide. Per revocare: eliminare il file /etc/sudoers.d/maschinist.",
-  "upd.act_logged": "L'incarico parte subito verso il server e viene registrato con il tuo nome."
+  "upd.act_logged": "L'incarico parte subito verso il server e viene registrato con il tuo nome.",
+  "host.kept": "trattenuto",
+  "upd.act_voll": "Installa completamente",
+  "upd.act_text_voll": "Il server ricarica le liste dei pacchetti e installa tutti gli aggiornamenti – anche quelli che apt altrimenti trattiene. Per farlo apt può rimuovere altri pacchetti o sostituirli con nuovi («dist-upgrade»). Ciò che rimuove compare nell'output della corsa.",
+  "upd.mode_voll": "completo",
+  "upd.kept": "{n} di questi sono trattenuti da apt: per installarli dovrebbe rimuovere o sostituire altri pacchetti. «Installa tutti gli aggiornamenti» li lascia; «Installa completamente» li include.",
+  "upd.kept_n": "di cui trattenuti: {n}",
+  "upd.kept_old": "La corsa completa è nota solo alla versione più recente del programma «maschinist-pflegen».",
+  "upd.pflegen_old": "Sul server c'è una versione di «maschinist-pflegen» più vecchia di quella fornita da Maschinist. I comandi per aggiornarla si trovano nell'accesso (passo 4).",
+  "sys.ssh_pflegen_old": "Sul server c'è una versione più vecchia di «maschinist-pflegen». Esegui di nuovo i comandi qui sotto per aggiornare entrambi i programmi."
 }

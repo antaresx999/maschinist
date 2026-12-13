@@ -7,11 +7,12 @@
 #
 # Aufträge, die nur lesen und nichts ändern:
 #   lesen     Betriebssystem, Last, Prozessor, Arbeitsspeicher, Platten, fehlgeschlagene Dienste (dauert gut eine Sekunde)
-#   updates   ausstehende Updates nach den Paketlisten, die der Server schon hat (lädt nichts neu)
+#   updates   ausstehende Updates nach den Paketlisten, die der Server schon hat (lädt nichts neu), und welche davon
+#             apt zurückhielte, weil dafür andere Pakete entfernt oder ersetzt werden müssten (nur durchgerechnet)
 #
 # Aufträge, die etwas ändern – nur, wenn der Server sie eigens freigibt (sudo-Regel für maschinist-pflegen):
 #   listen                         Paketlisten neu laden
-#   einspielen alles|sicherheit    Updates einspielen, als eigener Lauf auf dem Server
+#   einspielen alles|sicherheit|voll   Updates einspielen, als eigener Lauf auf dem Server
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -20,7 +21,7 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=3
+VERSION=4
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -44,7 +45,7 @@ pflegen=
 case "$#:$verb:$arg" in
     1:lesen:|1:updates:) ;;
     1:listen:|1:neustart:) pflegen=1 ;;
-    2:einspielen:alles|2:einspielen:sicherheit) pflegen=1 ;;
+    2:einspielen:alles|2:einspielen:sicherheit|2:einspielen:voll) pflegen=1 ;;
     2:stand:*)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny
@@ -54,11 +55,15 @@ esac
 # Ist das Einspielen freigegeben? Das Programm dafür richtet der Administrator des Servers ein. Ob auch die sudo-Regel
 # dazu besteht, zeigt sich erst beim Aufruf: Die Regeln von sudo kann ein gewöhnlicher Benutzer nicht einsehen, und
 # danach zu fragen, hinterliesse bei jeder Lesung einen Eintrag im Protokoll des Servers.
+# Steht da, welche Fassung des Programms es ist (lesbar ist es seit seiner zweiten Fassung), nennt die Lesung sie.
 freigegeben=0
-if [ -e "$PFLEGEN" ] && command -v sudo >/dev/null 2>&1; then freigegeben=1; fi
+if [ -e "$PFLEGEN" ] && command -v sudo >/dev/null 2>&1; then
+    freigegeben=$(sed -n 's/^VERSION=\([0-9][0-9]*\)$/\1/p' "$PFLEGEN" 2>/dev/null | head -n 1)
+    freigegeben=${freigegeben:-1}
+fi
 
 if [ -n "$pflegen" ]; then
-    if [ "$freigegeben" != 1 ]; then
+    if [ "$freigegeben" = 0 ]; then
         echo "maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben." >&2
         exit 65
     fi
@@ -126,6 +131,10 @@ if [ "$verb" = "updates" ]; then
         echo "lists=$(stat -c %Y "$stamp" 2>/dev/null)"
         echo "[packages]"
         apt list --upgradable 2>/dev/null | awk 'NR > 1 && NF' | head -n 500
+        # Was hielte apt zurück? Nur durchgerechnet (-s), geändert wird nichts.
+        echo "[kept]"
+        apt-get -s upgrade --with-new-pkgs 2>/dev/null |
+            awk '/^The following packages have been kept back:/ { on = 1; next } on && /^  / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' | head -n 500
     else
         echo "manager="
     fi

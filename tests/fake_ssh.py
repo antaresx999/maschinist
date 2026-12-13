@@ -18,6 +18,8 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_STATE=<Datei>  darin merkt sich der nachgestellte Server seinen Update-Lauf und ob er neu gestartet wurde
   FAKE_SSH_RC=<Zahl>   der Update-Lauf endet mit dieser Rückgabe statt mit 0
   FAKE_SSH_FLAKY=1     jede zweite Nachfrage nach dem Stand scheitert (der SSH-Dienst wird gerade erneuert)
+  FAKE_SSH_KEPT=1      ein Paket hält apt zurück: «alles» lässt es liegen, erst «voll» spielt es ein
+  FAKE_SSH_PFLEGEN=1   auf dem Server liegt noch die erste Fassung von «maschinist-pflegen» (kennt «voll» nicht)
   FAKE_SSH_LOG=<Datei> schreibt jeden Aufruf in diese Datei
 """
 import base64
@@ -35,7 +37,7 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 3 lesen
+READ = """maschinist-lesen 4 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
@@ -67,7 +69,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 3 updates
+UPDATES = """maschinist-lesen 4 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -76,8 +78,10 @@ libmuster3/stable-security 3.0.17-1~deb13u2 amd64 [upgradable from: 3.0.17-1~deb
 muster-werkzeug/stable 2.41-5 amd64 [upgradable from: 2.41-4]
 linux-image-muster/stable-security,stable-updates 6.12.57-1 amd64 [upgradable from: 6.12.48-1]
 neues-paket/stable 1.0-1 all
+[kept]
 [ende]
 """
+KEPT = "muster-werkzeug"        # das Paket, das apt zurückhält, wenn FAKE_SSH_KEPT gesetzt ist
 
 
 # Die Ausgabe eines Update-Laufs, wie apt sie schreibt – erfunden. Der nachgestellte Server gibt sie in kleinen Stücken
@@ -182,7 +186,8 @@ def main():
         fail("{}@{}: Permission denied (publickey).".format(options.get("-l"), address))
     if os.environ.get("FAKE_SSH_NOSCRIPT"):
         fail("sh: 1: {}: not found".format(verb), 127)
-    allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit"), "stand": "zahl"}
+    old_root = bool(os.environ.get("FAKE_SSH_PFLEGEN"))
+    allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit", "voll"), "stand": "zahl"}
     want = allowed.get(verb, False)
     if want is False or (want is None) != (arg is None) or (want == "zahl" and not arg.isdigit()) or (isinstance(want, tuple) and arg not in want):
         fail("maschinist-lesen: Dieser Auftrag ist nicht erlaubt.", 64)
@@ -207,7 +212,9 @@ def main():
     if verb in ("listen", "neustart", "einspielen", "stand"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        head = "maschinist-lesen 3 {}\n".format(verb)
+        head = "maschinist-lesen 4 {}\n".format(verb)
+        if verb == "einspielen" and arg == "voll" and old_root:
+            fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
         if verb == "listen":
             remember(listed=True)
             sys.stdout.write(head + "rueckgabe=0\n[ausgabe]\nHit:1 http://deb.beispiel.ch/debian stable InRelease\nReading package lists...\n[ende]\n")
@@ -239,19 +246,27 @@ def main():
             sys.stdout.flush()
             sys.stdout.buffer.write((head + "\n".join(lines) + "\n[ausgabe]\n").encode("utf-8") + log_bytes[start:shown] + b"\n[ende]\n")
         return
-    done = finished and os.environ.get("FAKE_SSH_RC", "0") == "0"        # ein gelungener Lauf: nichts steht mehr aus
+    done = finished and os.environ.get("FAKE_SSH_RC", "0") == "0"        # ein gelungener Lauf: nichts steht mehr aus …
+    kept = bool(os.environ.get("FAKE_SSH_KEPT"))
     if verb == "updates":
-        none = UPDATES.split("[packages]")[0] + "[packages]\n[ende]\n"
-        text = none.replace("manager=apt", "manager=") if os.environ.get("FAKE_SSH_NOAPT") else none if done else UPDATES
+        none = UPDATES.split("[packages]")[0] + "[packages]\n[kept]\n[ende]\n"
+        text = UPDATES.replace("[kept]\n", "[kept]\n{}\n".format(KEPT)) if kept else UPDATES
+        if done and kept and state.get("mode") != "voll":                # … ausser dem, was apt zurückhält
+            line = next(l for l in UPDATES.splitlines() if l.startswith(KEPT + "/"))
+            text = none.replace("[packages]\n", "[packages]\n{}\n".format(line)).replace("[kept]\n", "[kept]\n{}\n".format(KEPT))
+        elif done:
+            text = none
+        if os.environ.get("FAKE_SSH_NOAPT"):
+            text = none.replace("manager=apt", "manager=")
     else:
         full, bad = bool(os.environ.get("FAKE_SSH_FULL")), bool(os.environ.get("FAKE_SSH_FAILED"))
         rebooted = bool(state.get("rebooted"))
         text = READ.format(used=1027604480 if full else 314572800, free=20971520 if full else 734003200,
                            failed="muster-dienst.service\n" if bad else "", reboot=1 if bad or (done and not rebooted) else 0,
-                           uptime=60 if rebooted else 1040220, pflegen=0 if locked else 1)
+                           uptime=60 if rebooted else 1040220, pflegen=0 if locked else 1 if old_root else 2)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 3 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
-        text = text.replace("pflegen=1\n", "")
+        text = text.replace("maschinist-lesen 4 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("pflegen=2\n", "").replace("[kept]\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]
     sys.stdout.write(text)

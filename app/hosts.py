@@ -26,14 +26,16 @@ _busy = set()
 _disk_slot = {}                 # Nummer des Systems -> Fünf-Minuten-Abschnitt, in dem die Platten zuletzt in den Verlauf kamen
 
 
-def script_version():
-    """Die Fassung von ``maschinist-lesen``, die Maschinist mitbringt – aus dem Skript selbst gelesen."""
-    text = (Path(__file__).parent / "static" / "maschinist-lesen.sh").read_text(encoding="utf-8")
+def script_version(name="maschinist-lesen.sh"):
+    """Die Fassung eines der Programme für die Server, die Maschinist mitbringt – aus dem Skript selbst gelesen."""
+    text = (Path(__file__).parent / "static" / name).read_text(encoding="utf-8")
     found = re.search(r"^VERSION=(\d+)$", text, re.M)
     return int(found.group(1)) if found else 0
 
 
 SCRIPT_VERSION = script_version()
+PFLEGEN_VERSION = script_version("maschinist-pflegen.sh")
+FULL_SINCE = 2                  # ab dieser Fassung kennt maschinist-pflegen den vollständigen Lauf
 
 
 # --------------------------------------------------------------------------- #
@@ -100,7 +102,7 @@ def parse(text):
     return {
         "os": {"name": os_.get("name", ""), "id": os_.get("id", ""), "kernel": os_.get("kernel", ""), "arch": os_.get("arch", ""),
                "hostname": os_.get("hostname", ""), "uptime": _number(os_.get("uptime"), int), "cpus": _number(os_.get("cpus"), int) or 1,
-               "reboot": os_.get("reboot") == "1", "pflegen": os_.get("pflegen") == "1"},
+               "reboot": os_.get("reboot") == "1", "pflegen": _number(os_.get("pflegen"), int) or 0},      # 0: nicht freigegeben; sonst die Fassung
         "load": [_number(load.get(key)) for key in ("1", "5", "15")],
         "cpu": None if busy is None else round(busy / 10, 1),
         "mem": {"total": total, "available": available, "percent": _percent(None if None in (total, available) else total - available, total),
@@ -119,12 +121,13 @@ def parse_updates(text):
     Ein Sicherheitsupdate erkennt man an seiner Herkunft (…-security)."""
     found = _sections(text, "updates")
     head = _pairs(found.get("updates", []))
+    kept = {line.strip() for line in found.get("kept", [])}      # was apt zurückhielte, weil dafür anderes weichen müsste
     packages = []
     for line in found.get("packages", []):
         match = PACKAGE.fullmatch(line.strip())
         if match:
             packages.append({"name": match.group(1), "suite": match.group(2), "version": match.group(3), "from": match.group(5) or "",
-                             "security": "security" in match.group(2).lower()})
+                             "security": "security" in match.group(2).lower(), "kept": match.group(1) in kept})
     return {"manager": head.get("manager", ""), "lists": _number(head.get("lists"), int), "packages": packages}
 
 
@@ -265,11 +268,14 @@ def _shape(row):
     row["packages"] = updates.get("packages", [])
     row["manager"], row["lists"] = updates.get("manager", ""), updates.get("lists")
     row["n_updates"], row["n_security"] = len(row["packages"]), sum(1 for p in row["packages"] if p["security"])
+    row["n_kept"] = sum(1 for p in row["packages"] if p.get("kept"))
     row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
     # auf dem Server liegt eine ältere Fassung des Programms, als Maschinist mitbringt (Lesungen von früher kennen keine)
     row["script_old"] = bool(data) and data.get("script", 1) < SCRIPT_VERSION
     # der Server hat das Einspielen freigegeben (sagt die letzte Lesung) und nennt einen Paketverwalter, den Maschinist kennt
-    row["can_update"] = bool(data) and bool(data.get("os", {}).get("pflegen"))
+    pflegen = int(data.get("os", {}).get("pflegen") or 0) if data else 0
+    row["can_update"], row["can_full"] = pflegen >= 1, pflegen >= FULL_SINCE
+    row["pflegen_old"] = 1 <= pflegen < PFLEGEN_VERSION
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > max(config.SSH_SECONDS, 60) * STALE
     row["reasons"] = []
     if not row["confirmed"]:

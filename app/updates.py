@@ -15,7 +15,7 @@ from pathlib import Path
 from . import config, db, hosts, i18n, ssh, systems, tasks
 
 KIND = "linux_update"
-MODES = ("alles", "sicherheit")
+MODES = ("alles", "sicherheit", "voll")     # «voll»: auch was apt sonst zurückhält (dist-upgrade)
 POLL = 3                    # Sekunden zwischen zwei Nachfragen nach dem Stand
 PATIENCE = 900              # so lange darf der Server beim Nachfragen stumm bleiben (er erneuert vielleicht gerade SSH)
 LONGEST = 4 * 3600          # länger verfolgt Maschinist einen Lauf nicht

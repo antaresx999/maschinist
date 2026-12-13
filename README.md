@@ -158,7 +158,9 @@ Zugänge» beim System:
 ### Updates einspielen
 
 Ab Werk kann Maschinist auf einem Server nur lesen. Gibt der Server es frei (vierter Schritt beim Zugang), kann es
-dort die Paketlisten neu laden, alle Updates oder nur die Sicherheitsupdates einspielen und den Server neu starten.
+dort die Paketlisten neu laden, Updates einspielen und den Server neu starten. Drei Läufe: alle Updates (ohne Pakete
+zu entfernen), nur Sicherheitsupdates, oder vollständig – auch das, was apt sonst zurückhält, weil dafür andere Pakete
+entfernt oder ersetzt werden müssen.
 
 - Die Freigabe ist eine sudo-Regel für genau ein Programm, [app/static/maschinist-pflegen.sh](app/static/maschinist-pflegen.sh),
   das als root läuft und nur diese Aufträge kennt. Maschinist nennt beim Einrichten seine Prüfsumme.

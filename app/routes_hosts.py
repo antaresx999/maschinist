@@ -132,13 +132,13 @@ def lists(request: Request, system_id: int, csrf: str = Form("")):
     return _back(system_id)
 
 
-ACTIONS = ("alles", "sicherheit", "neustart")
+ACTIONS = ("alles", "sicherheit", "voll", "neustart")
 
 
 @router.get("/{system_id}/eingriff")
 def action_form(request: Request, system_id: int, art: str = "", error: str = None, status: int = 200):
     user, entry = _writer(request, system_id)
-    if art not in ACTIONS or not entry["can_update"]:
+    if art not in ACTIONS or not entry["can_update"] or (art == "voll" and not entry["can_full"]):
         raise HTTPException(404, "error.404")
     return render(request, "systeme_action.html", {"entry": entry, "action": art, "error": error}, status=status)
 
@@ -148,7 +148,7 @@ def action_do(request: Request, system_id: int, art: str = Form(""), name: str =
     """Updates einspielen oder neu starten – beides verlangt den eingetippten Namen des Systems."""
     require_csrf(request, csrf)
     user, entry = _writer(request, system_id)
-    if art not in ACTIONS or not entry["can_update"]:
+    if art not in ACTIONS or not entry["can_update"] or (art == "voll" and not entry["can_full"]):
         raise HTTPException(400, "error.400")
     if " ".join(name.split()).casefold() != entry["name"].casefold():
         return action_form(request, system_id, art, error="ipmi.act_name_wrong", status=400)        # nichts gesendet

@@ -71,17 +71,18 @@ jobs:
           grep -qx 'pflegen=0' lesen.txt
           if ask listen; then echo "ohne Freigabe angenommen"; exit 1; fi
           # das Programm ist da, die sudo-Regel fehlt noch: Der Aufruf scheitert an sudo
-          sudo install -m 700 -o root -g root app/static/maschinist-pflegen.sh /usr/local/sbin/maschinist-pflegen
+          sudo install -m 755 -o root -g root app/static/maschinist-pflegen.sh /usr/local/sbin/maschinist-pflegen
           if ask listen; then echo "ohne sudo-Regel angenommen"; exit 1; fi
           echo 'maschinist ALL=(root) NOPASSWD: /usr/local/sbin/maschinist-pflegen' | sudo tee /etc/sudoers.d/maschinist >/dev/null
           sudo chmod 440 /etc/sudoers.d/maschinist
           sudo visudo -cf /etc/sudoers.d/maschinist
+          # die Lesung nennt die Fassung des Programms mit Root-Rechten
           ask lesen > lesen.txt
-          grep -qx 'pflegen=1' lesen.txt
+          grep -qx "pflegen=$(sed -n 's/^VERSION=//p' app/static/maschinist-pflegen.sh)" lesen.txt
       - name: Abgewiesen, was nicht in der Liste steht
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
-          for bad in "einspielen rm" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id'; do
+          for bad in "einspielen rm" "einspielen voll alles" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id'; do
             if ask "$bad"; then echo "angenommen: $bad"; exit 1; fi
           done
           # auch das Programm mit Root-Rechten prüft selbst
@@ -97,13 +98,29 @@ jobs:
           grep -qx 'rueckgabe=0' listen.txt
           ask updates > updates.txt
           grep -qx 'manager=apt' updates.txt
+          grep -qx '\[kept\]' updates.txt
       - name: Updates einspielen (nur wenige Pakete, damit der Lauf kurz bleibt)
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
-          # alles zurückhalten bis auf zwei Pakete
+          # Damit wirklich etwas eingespielt wird: ein kleines Paket auf eine ältere Fassung zurücksetzen, wenn es eine gibt.
+          : > zurueck.txt
+          for pkg in nano less zip ed tzdata; do
+            alt=$(apt-cache madison "$pkg" | awk '{ print $3 }' | sort -uV | head -1)
+            neu=$(apt-cache policy "$pkg" | sed -n 's/^  Candidate: //p')
+            if [ -n "$alt" ] && [ "$alt" != "$neu" ] && sudo apt-get install -y -qq --allow-downgrades "$pkg=$alt" > /dev/null 2>&1; then
+              echo "zurückgesetzt: $pkg auf $alt (neu wäre $neu)"
+              echo "$pkg" > zurueck.txt
+              break
+            fi
+          done
+          # alles andere zurückhalten, damit der Lauf kurz bleibt
           apt list --upgradable 2>/dev/null | awk -F/ 'NR > 1 { print $1 }' > offen.txt
           echo "offen: $(wc -l < offen.txt)"
-          tail -n +3 offen.txt | xargs -r sudo apt-mark hold > /dev/null
+          if [ -s zurueck.txt ]; then
+            grep -vxFf zurueck.txt offen.txt | xargs -r sudo apt-mark hold > /dev/null
+          else
+            tail -n +3 offen.txt | xargs -r sudo apt-mark hold > /dev/null
+          fi
           ask "stand 0" | tee vorher.txt
           grep -qx 'auftrag=' vorher.txt                 # es gab noch keinen Lauf
           ask "einspielen alles" | tee start.txt
@@ -122,6 +139,15 @@ jobs:
           ask "stand $(( total > 3000 ? total - 3000 : 0 ))" > ende.txt
           cat ende.txt
           grep -q '== Fertig, Rückgabe 0' ende.txt
+          if [ -s zurueck.txt ]; then
+            if grep -q "Setting up $(cat zurueck.txt) " ende.txt; then
+              echo "wirklich eingespielt: $(cat zurueck.txt)"
+            else
+              echo "::warning::Das zurückgesetzte Paket $(cat zurueck.txt) wurde nicht eingespielt"
+            fi
+          else
+            echo "::warning::Kein Paket liess sich zurücksetzen – eingespielt wurde, was apt freigab"
+          fi
           ask "stand $((total - 4))" > rest.txt
           grep -qx "bis=$total" rest.txt
           sudo ls -la /var/lib/maschinist-pflegen
@@ -144,7 +170,8 @@ jobs:
           assert updates.parse_reply(open("start.txt", encoding="utf-8").read(), "einspielen")[0]["neu"] == "1"
           found = hosts.parse_updates(open("updates.txt", encoding="utf-8").read())
           assert found["manager"] == "apt" and found["lists"], found
-          print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus")
+          print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",
+                sum(1 for p in found["packages"] if p["kept"]), "zurück")
           PY
       - name: Protokoll des Laufs
         if: always()

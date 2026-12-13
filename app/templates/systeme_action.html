@@ -10,7 +10,7 @@
   <div class="kv">
     <span>{{ t('audit.system') }}</span><b>{{ entry.name }}</b>
     <span>{{ t('sys.ssh_address') }}</span><b class="mono">{{ entry.ssh_address }}</b>
-    {% if action != 'neustart' %}<span>{{ t('host.updates') }}</span><b>{{ entry.n_security if action == 'sicherheit' else entry.n_updates }}{% if entry.updates_at %} <span class="sub">{{ t('ipmi.checked', when=entry.updates_at|dt) }}</span>{% endif %}</b>{% endif %}
+    {% if action != 'neustart' %}<span>{{ t('host.updates') }}</span><b>{{ entry.n_security if action == 'sicherheit' else entry.n_updates }}{% if action == 'voll' and entry.n_kept %} <span class="sub">{{ t('upd.kept_n', n=entry.n_kept) }}</span>{% endif %}{% if entry.updates_at %} <span class="sub">{{ t('ipmi.checked', when=entry.updates_at|dt) }}</span>{% endif %}</b>{% endif %}
     <span>{{ t('host.reboot') }}</span><b>{{ t('host.yes') if entry.data.os.reboot else t('host.no') }}</b>
   </div>
   <label>{{ t('ipmi.act_type_name', name=entry.name) }}<input name="name" required autocomplete="off" autocapitalize="none" spellcheck="false" autofocus></label>

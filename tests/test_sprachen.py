@@ -42,8 +42,8 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"host.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending", "unconfirmed")}
     used |= {"host.cause_" + k for k, _ in ssh.CAUSES} | {"host.cause_script", "host.cause_unconfirmed"}
     used |= {"host.metric_" + k for k in ("load", "cpu", "mem", "swap", "disk")}
-    used |= {"upd.mode_" + m for m in updates.MODES} | {"upd.act_" + a for a in ("alles", "sicherheit", "neustart")}
-    used |= {"upd.act_text_" + a for a in ("alles", "sicherheit", "neustart")}
+    used |= {"upd.mode_" + m for m in updates.MODES} | {"upd.act_" + a for a in ("alles", "sicherheit", "voll", "neustart")}
+    used |= {"upd.act_text_" + a for a in ("alles", "sicherheit", "voll", "neustart")}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
     used |= {"ipmi.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending")} | {"ipmi.power_on", "ipmi.power_off"}

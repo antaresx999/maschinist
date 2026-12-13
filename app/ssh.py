@@ -31,7 +31,7 @@ ALIAS = "maschinist-ziel"       # unter diesem Namen steht der Schlüssel des Se
 # Was Maschinist von einem Server verlangt – mehr kennt auch das Programm dort nicht. Je Auftrag: woran eine Angabe
 # dazu erkannt wird (None: der Auftrag hat keine).
 VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None,
-         "einspielen": re.compile(r"alles|sicherheit"), "stand": re.compile(r"[0-9]{1,12}")}
+         "einspielen": re.compile(r"alles|sicherheit|voll"), "stand": re.compile(r"[0-9]{1,12}")}
 LOCKED, BUSY = 65, 75           # Rückgaben des Programms auf dem Server: nicht freigegeben; es läuft gerade ein Update
 PREFERRED = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "ssh-rsa")
 KEY_LINE = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512)) ([A-Za-z0-9+/]{40,}={0,2})")
