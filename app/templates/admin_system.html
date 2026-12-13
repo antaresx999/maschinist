@@ -74,6 +74,59 @@
   </form>
   {% endif %}
 </div>
+{% set s = accesses.get('ssh') %}
+<div class="card steps" id="zugang-ssh">
+  <h2>{{ t('sys.kind_ssh') }} {% if s and ssh_trusted %}<span class="tag state-new">{{ t('sys.access_set') }}</span>{% elif s %}<span class="tag level-unconfirmed">{{ t('sys.ssh_unfinished') }}</span>{% else %}<span class="tag grey">{{ t('sys.access_unset') }}</span>{% endif %}</h2>
+  <p class="muted">{{ t('sys.ssh_text') }}</p>
+  <form method="post" action="/admin/systeme/{{ edit.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_save"><input type="hidden" name="kind" value="ssh">
+    <div class="row">
+      <label>{{ t('sys.ssh_address') }}<input name="address" value="{{ s.address if s else edit.address }}" maxlength="255" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>{{ t('sys.port') }}<input type="number" name="port" min="1" max="65535" value="{{ s.port if s else kinds.ssh.port }}"></label>
+    </div>
+    <label class="narrow-field">{{ t('login.username') }}<input name="username" value="{{ s.username if s else 'maschinist' }}" maxlength="32" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <p class="hint">{{ t('sys.ssh_user_hint') }}</p>
+    <div class="actions"><button class="btn primary">{{ t('sys.access_save') }}</button></div>
+  </form>
+  {% if s %}
+  <h3>{{ t('sys.ssh_step_setup') }}</h3>
+  <p>{{ t('sys.ssh_setup_text') }}</p>
+  <pre class="log wrap">useradd --system --create-home --shell /bin/sh {{ s.username }}
+curl -fsS {{ ssh_base }}/static/maschinist-lesen.sh -o /usr/local/bin/maschinist-lesen || wget -qO /usr/local/bin/maschinist-lesen {{ ssh_base }}/static/maschinist-lesen.sh
+chmod 755 /usr/local/bin/maschinist-lesen
+install -d -m 700 -o {{ s.username }} -g {{ s.username }} /home/{{ s.username }}/.ssh
+echo 'command="/usr/local/bin/maschinist-lesen",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty {{ ssh_public }}' > /home/{{ s.username }}/.ssh/authorized_keys
+chown {{ s.username }}: /home/{{ s.username }}/.ssh/authorized_keys && chmod 600 /home/{{ s.username }}/.ssh/authorized_keys</pre>
+  <p class="hint">{{ t('sys.ssh_setup_hint') }}</p>
+
+  <h3>{{ t('sys.ssh_step_key') }}</h3>
+  {% if ssh_trusted %}<p>{{ t('sys.ssh_key_trusted') }} <span class="mono">{{ ssh_trusted.print }}</span> <span class="sub">({{ ssh_trusted.kind }})</span></p>{% endif %}
+  {% if ssh_seen %}
+  <p>{{ t('sys.ssh_key_seen') }} <b class="mono">{{ ssh_seen.print }}</b> <span class="sub">({{ ssh_seen.kind }})</span></p>
+  <p class="hint">{{ t('sys.ssh_key_compare') }}</p>
+  <pre class="log wrap">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</pre>
+  {% elif not ssh_trusted %}<p class="muted">{{ t('sys.ssh_key_none') }}</p>{% endif %}
+  <div class="actions left">
+    {% if ssh_seen %}<form method="post" action="/admin/systeme/{{ edit.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="ssh_trust"><input type="hidden" name="fingerprint" value="{{ ssh_seen.print }}"><button class="btn primary">{{ t('sys.ssh_trust') }}</button></form>{% endif %}
+    <form method="post" action="/admin/systeme/{{ edit.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="ssh_scan"><button class="btn">{{ t('sys.ssh_scan_again') if ssh_seen or ssh_trusted else t('sys.ssh_scan') }}</button></form>
+  </div>
+
+  {% if ssh_trusted %}
+  <h3>{{ t('sys.ssh_step_test') }}</h3>
+  {% if ssh_state and ssh_state.script_old %}<p class="notice">{{ t('sys.ssh_script_old') }}</p>
+  <pre class="log wrap">curl -fsS {{ ssh_base }}/static/maschinist-lesen.sh -o /usr/local/bin/maschinist-lesen || wget -qO /usr/local/bin/maschinist-lesen {{ ssh_base }}/static/maschinist-lesen.sh</pre>{% endif %}
+  {% if ssh_state and ssh_state.ok %}<p>{{ t('sys.ssh_last_ok', when=ssh_state.checked_at|dt) }} <a href="/systeme/{{ edit.id }}">{{ t('mod.systeme.name') }}</a></p>
+  {% elif ssh_state and ssh_state.checked_at %}<p class="warn">{% if ssh_state.cause %}{{ t('host.cause_' ~ ssh_state.cause) }} {% endif %}{{ t('ipmi.tool_says', reason=ssh_state.error) }}</p>{% endif %}
+  <form class="actions left" method="post" action="/admin/systeme/{{ edit.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="ssh_test"><button class="btn">{{ t('sys.ssh_test') }}</button></form>
+  {% endif %}
+
+  <form class="section-form" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.access_delete_confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="access_delete"><input type="hidden" name="kind" value="ssh">
+    <p class="hint">{{ t('sys.access_changed', when=s.changed_at|dt) }}</p>
+    <div class="actions"><button class="btn danger">{{ t('sys.access_delete') }}</button></div>
+  </form>
+  {% endif %}
+</div>
 <p class="hint">{{ t('sys.more_kinds') }}</p>
 
 <form class="card narrow danger-zone" method="post" action="/admin/systeme/{{ edit.id }}" data-confirm="{{ t('sys.delete_confirm', name=edit.name) }}">

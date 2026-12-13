@@ -9,7 +9,8 @@ Italienisch, Französisch oder Englisch.
 > Zugangsdaten, Protokoll der Eingriffe, Zeitgeber und Aufträge, Sicherung mit Borg). Vom Modul IPMI ist das Lesen
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
-> und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
+> Lesen von Linux-Servern über SSH gebaut (E7). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -135,6 +136,24 @@ Herstellers.
 Das geht bei BMC, die eine solche Adresse herausgeben – bisher neuere Supermicro-Platinen (gelesen an den Baureihen
 X12 und X13). Der Browser muss den BMC selbst erreichen und dessen Zertifikat annehmen; das Bild läuft nicht über
 Maschinist. Wer die Konsole öffnet, steht im Protokoll.
+
+## Systeme: Linux-Server über SSH
+
+Maschinist liest das Betriebssystem der Server über SSH: Betriebssystem und Kernel, Laufzeit, Last, Prozessor,
+Arbeitsspeicher, Platten, fehlgeschlagene Dienste, ausstehende Updates (zuerst `apt`) und ob ein Neustart nötig
+ist – jede Minute, mit Verlauf.
+
+Maschinist meldet sich dafür **nicht als root** an und kennt kein Passwort der Server. Es hat ein eigenes
+Schlüsselpaar; auf dem Server ist der Schlüssel an ein einziges Programm gebunden, `maschinist-lesen`, das nur liest.
+Was Maschinist auf einem Server tun kann, legt also der Server fest. Einrichten in drei Schritten, unter «Systeme und
+Zugänge» beim System:
+
+1. **Server einrichten:** Maschinist zeigt die Befehle für den Server – Benutzer anlegen, das Programm holen, den
+   Schlüssel hinterlegen. Das Programm liegt unter [app/static/maschinist-lesen.sh](app/static/maschinist-lesen.sh).
+2. **Schlüssel des Servers bestätigen:** Maschinist ruft ihn ab und zeigt den Fingerabdruck; verglichen wird mit dem,
+   was der Server selbst nennt. Ohne Bestätigung verbindet sich Maschinist nicht, und zeigt der Server später einen
+   anderen Schlüssel, auch nicht.
+3. **Verbindung prüfen.**
 
 ## Störungen und Meldungen
 

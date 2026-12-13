@@ -11,7 +11,7 @@ ACTIONS = [
     "user_created", "user_saved", "user_password", "user_totp_reset", "user_deleted",
     "group_created", "group_saved", "group_deleted",
     "system_created", "system_saved", "system_deleted",
-    "access_saved", "access_deleted",
+    "access_saved", "access_deleted", "ssh_trusted",
     "bmc_power", "bmc_boot", "bmc_identify", "bmc_rearm", "bmc_fan", "bmc_policy", "bmc_sel_clear",
     "console_open", "console_close", "kvm_open",
     "watch_rules", "notify_settings", "channel_saved", "channel_deleted", "channel_test",

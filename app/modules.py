@@ -10,7 +10,7 @@ NONE, READ, WRITE = 0, 1, 2
 MODULES = [
     {"key": "ipmi", "path": "/ipmi", "stage": "E2", "built": True,
      "icon": "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h4M12 17h4"},
-    {"key": "systeme", "path": "/systeme", "stage": "E7", "built": False,
+    {"key": "systeme", "path": "/systeme", "stage": "E7", "built": True,
      "icon": "M3 5h18v12H3zM8 21h8M12 17v4M7 9l3 2-3 2M12 13h4"},
     {"key": "anwendungen", "path": "/anwendungen", "stage": "E11", "built": False,
      "icon": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"},

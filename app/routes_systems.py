@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, bmc, console, db, systems
+from . import audit, bmc, console, db, hosts, notify, ssh, systems
 from .security import require_csrf
 from .web import client_ip, flash, render, require_admin, tr
 
@@ -22,7 +22,15 @@ def _load(conn, system_id):
 
 
 def _form_page(request, conn, row, values=None, error=None, status=200):
+    ssh_access = systems.accesses(conn, row["id"]).get("ssh") if row else None
+    seen = (ssh_access["opts"].get("host_key_seen") if ssh_access else "") or ""
+    trusted = (ssh_access["opts"].get("host_key") if ssh_access else "") or ""
+    base = notify.settings(conn)["base_url"] or str(request.base_url).rstrip("/")
     ctx = {"edit": row, "values": values or row or {}, "groups": systems.groups(conn), "error": error,
+           "ssh_public": ssh.public_key(conn) if row else "", "ssh_base": base,
+           "ssh_seen": {"kind": seen.split(" ")[0], "print": ssh.fingerprint(seen)} if seen else None,
+           "ssh_trusted": {"kind": trusted.split(" ")[0], "print": ssh.fingerprint(trusted)} if trusted else None,
+           "ssh_state": hosts.state(conn, row["id"]) if ssh_access else None,
            "maintenance": (values or {}).get("maintenance_until", "") if values else systems.local_from_utc((row or {}).get("maintenance_until")),
            "accesses": systems.accesses(conn, row["id"]) if row else {}, "kinds": systems.KINDS}
     return render(request, "admin_system.html", ctx, status=status)
@@ -98,6 +106,47 @@ def edit_form(request: Request, system_id: int):
         return _form_page(request, conn, _load(conn, system_id))
 
 
+def _ssh_step(request, admin, system_id, action, shown, ip):
+    """Die Schritte nach dem Speichern eines SSH-Zugangs: den Schlüssel des Servers abrufen, ihn bestätigen, die
+    Verbindung prüfen. Was ins Netz geht, läuft ohne offene Verbindung zur Datenbank."""
+    here = "{}/{}#zugang-ssh".format(HERE, system_id)
+    with db.get() as conn:
+        row = _load(conn, system_id)
+        access = systems.accesses(conn, system_id).get("ssh")
+    if not access:
+        raise HTTPException(404, "error.404")
+    if action == "ssh_scan":
+        try:
+            key = ssh.scan(access["address"], access["port"] or 22)
+        except ssh.SshError as exc:
+            flash(request, "sys.ssh_scan_failed", "error", reason=str(exc))
+            return back(here)
+        with db.get() as conn:
+            systems.set_option(conn, system_id, "ssh", host_key_seen=key)
+        flash(request, "sys.ssh_scanned")
+        return back(here)
+    if action == "ssh_trust":
+        seen = access["opts"].get("host_key_seen") or ""
+        # bestätigt wird genau der Fingerabdruck, der auf der Seite stand – nicht einer, der inzwischen neu abgerufen wurde
+        if not seen or not shown or ssh.fingerprint(seen) != shown:
+            flash(request, "sys.ssh_trust_stale", "error")
+            return back(here)
+        with db.get() as conn:
+            systems.set_option(conn, system_id, "ssh", host_key=seen, host_key_seen=None)
+            audit.record(conn, "ssh_trusted", who=admin, system=row, detail=shown, ip=ip)
+    answered = hosts.poll(system_id, force=True)        # nach dem Bestätigen und auf «Verbindung prüfen»
+    with db.get() as conn:
+        state = hosts.state(conn, system_id)
+    if answered:
+        flash(request, "sys.ssh_works")
+    elif answered is None:
+        flash(request, "host.busy", "error")
+    else:
+        why = tr(request, "host.cause_" + state["cause"]) if state and state["cause"] else ""
+        flash(request, "sys.ssh_fails", "error", why=why, reason=(state or {}).get("error") or "–")
+    return back(here)
+
+
 @router.post("/{system_id}")
 async def edit(request: Request, system_id: int):
     form = await request.form()
@@ -105,6 +154,8 @@ async def edit(request: Request, system_id: int):
     admin = require_admin(request)
     action, kind, ip = form.get("action"), str(form.get("kind", "")), client_ip(request)
     here = "{}/{}".format(HERE, system_id)
+    if action in ("ssh_scan", "ssh_trust", "ssh_test"):
+        return _ssh_step(request, admin, system_id, action, str(form.get("fingerprint", "")), ip)
     with db.get() as conn:
         row = _load(conn, system_id)
         try:
@@ -124,6 +175,8 @@ async def edit(request: Request, system_id: int):
                 if systems.delete_access(conn, system_id, kind):
                     if kind == "bmc":
                         bmc.forget(conn, system_id)
+                    if kind == "ssh":
+                        hosts.forget(conn, system_id)
                     audit.record(conn, "access_deleted", who=admin, system=row, detail=kind, ip=ip)
                     flash(request, "sys.access_deleted")
                 return back(here + "#zugang-" + kind)

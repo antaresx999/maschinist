@@ -28,13 +28,15 @@ def _text(value):
     return ("%.3f" % value).rstrip("0").rstrip(".")
 
 
-def line(points, start, end, marks=(), label=""):
+def line(points, start, end, marks=(), label="", floor=None):
     """Linie über die Zeit. ``points``: [(Sekunden, Wert)], ``start``/``end``: Rand der Zeitachse in Sekunden,
     ``marks``: [(Wert, 'warn' | 'crit')] für waagrechte Linien der Grenzwerte, soweit sie in den Bereich fallen."""
     if not points:
         return Markup("")
     values = [v for _, v in points]
     low, high, step = _nice(min(values), max(values))
+    if floor is not None and low < floor:       # ein Wert, den es unter dieser Grenze nicht gibt (Last, Prozent)
+        low = floor
     span_t, span_v = max(end - start, 1), high - low
 
     def x(at):

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.name }} · {{ t('mod.systeme.name') }} · {{ site_name }}{% endblock %}
+{% macro label(name) %}{% if name.startswith('disk:') %}{{ t('host.metric_disk', mount=name[5:]) }}{% else %}{{ t('host.metric_' ~ name) }}{% endif %}{% endmacro %}
+{% macro disk_table(rows) %}
+<table class="table">
+  <thead><tr><th>{{ t('host.mount') }}</th><th class="hide-sm">{{ t('host.device') }}</th><th class="hide-sm">{{ t('host.fstype') }}</th><th class="num">{{ t('host.size') }}</th><th class="num">{{ t('host.used') }}</th><th class="num">{{ t('host.free') }}</th><th class="num">{{ t('host.percent') }}</th></tr></thead>
+  <tbody>
+  {% for disk in rows %}
+  <tr><td><b>{{ disk.mount }}</b>{% if disk.type == 'zpool' %} <span class="tag grey">{{ t('host.pool') }}</span>{% endif %}</td><td class="hide-sm mono">{{ disk.source }}</td><td class="hide-sm">{{ disk.type }}</td>
+    <td class="num">{{ size(disk.size) }}</td><td class="num">{{ size(disk.used) }}</td><td class="num">{{ size(disk.free) }}</td>
+    <td class="num"><span class="tag level-{{ 'critical' if disk.percent >= DISK_CRIT else 'warning' if disk.percent >= DISK_WARN else 'ok' }}">{{ '%.0f'|format(disk.percent) }} %</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ entry.name }} <span class="tag level-{{ entry.level }}">{{ t('host.level_' ~ entry.level) }}</span></h1>
+    <p class="muted">{{ entry.group_name or t('sys.no_group') }} · {{ entry.ssh_user }}@{{ entry.ssh_address }}{% if entry.checked_at %} · {{ t('ipmi.checked', when=entry.checked_at|dt) }}{% endif %}</p>
+  </div>
+  <form method="post" action="/systeme/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
+</div>
+{% if entry.level == 'unconfirmed' %}
+<p class="notice warn">{{ t('host.cause_unconfirmed') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
+{% elif entry.level == 'pending' %}
+<p class="notice">{{ t('ipmi.pending_text') }}</p>
+{% elif entry.level in ('down', 'denied') %}
+<p class="notice warn">{% if entry.cause %}<b>{{ t('host.cause_' ~ entry.cause) }}</b> {% endif %}{{ t('ipmi.tool_says', reason=entry.error) }}{% if entry.read_at %} {{ t('ipmi.last_read', when=entry.read_at|dt) }}{% endif %}</p>
+{% if entry.paused %}<p class="hint">{{ t('host.auth_pause') }}</p>{% endif %}
+{% elif entry.stale %}
+<p class="notice warn">{{ t('ipmi.stale_text') }}</p>
+{% endif %}
+{% if entry.reasons %}<p class="notice warn">{{ t('host.reasons') }}: {{ entry.reasons|join(', ') }}</p>{% endif %}
+{% if entry.script_old %}<p class="notice">{{ t('host.script_old') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>{% endif %}
+
+{% if entry.read %}
+{% set d = entry.data %}
+{% set up = duration(d.os.uptime) %}
+<div class="cards">
+  <div class="card">
+    <h2>{{ t('host.os') }}</h2>
+    <div class="kv">
+      <span>{{ t('host.os_name') }}</span><b>{{ d.os.name or '–' }}</b>
+      <span>{{ t('host.kernel') }}</span><b>{{ d.os.kernel }} <span class="sub">{{ d.os.arch }}</span></b>
+      <span>{{ t('host.hostname') }}</span><b>{{ d.os.hostname or '–' }}</b>
+      <span>{{ t('host.uptime') }}</span><b>{% if d.os.uptime is none %}–{% else %}{{ t('host.uptime_value', days=up[0], hours=up[1], minutes=up[2]) }}{% endif %}</b>
+      <span>{{ t('host.reboot') }}</span><b class="{{ 'neg' if d.os.reboot }}">{{ t('host.yes') if d.os.reboot else t('host.no') }}</b>
+    </div>
+  </div>
+  <div class="card">
+    <h2>{{ t('host.usage') }}</h2>
+    <div class="kv">
+      <span>{{ t('host.load') }}</span><b>{% for v in d.load %}{{ '%.2f'|format(v) if v is not none else '–' }}{{ ' · ' if not loop.last }}{% endfor %} <span class="sub">{{ t('host.cpus', n=d.os.cpus) }}</span></b>
+      <span>{{ t('host.metric_cpu') }}</span><b>{{ '%.1f'|format(d.cpu) ~ ' %' if d.cpu is not none else '–' }}</b>
+      <span>{{ t('host.metric_mem') }}</span><b>{% if d.mem.percent is none %}–{% else %}{{ '%.0f'|format(d.mem.percent) }} % <span class="sub">{{ t('host.of', part=size(d.mem.total - d.mem.available), whole=size(d.mem.total)) }}</span>{% endif %}</b>
+      <span>{{ t('host.metric_swap') }}</span><b>{% if not d.mem.swap %}{{ t('host.no_swap') }}{% else %}{{ '%.0f'|format(d.mem.swap_percent) }} % <span class="sub">{{ t('host.of_whole', whole=size(d.mem.swap)) }}</span>{% endif %}</b>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if known %}
+<div class="card">
+  <div class="card-head">
+    <h2>{{ t('ipmi.history') }}</h2>
+    <form class="chart-tools" method="get" action="/systeme/{{ entry.id }}">
+      <select name="wert" aria-label="{{ t('host.value') }}">
+        {% for name in known %}<option value="{{ name }}"{{ ' selected' if name == metric }}>{{ label(name) }}</option>{% endfor %}
+      </select>
+      <select name="zeit" aria-label="{{ t('ipmi.range') }}">
+        {% for r in ranges %}<option value="{{ r }}"{{ ' selected' if r == span }}>{{ t('ipmi.range_' ~ r) }}</option>{% endfor %}
+      </select>
+      <button class="btn sm">{{ t('ipmi.show') }}</button>
+    </form>
+  </div>
+  {% if chart %}{{ chart }}<p class="hint">{{ label(metric) }}{{ '' if metric == 'load' else ' (%)' }} · {{ t('ipmi.points', n=n_points) }}</p>
+  {% else %}<p class="muted">{{ t('ipmi.history_none') }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if entry.read %}
+<div class="section-row"><h2>{{ t('host.disks') }}</h2></div>
+{% if d.disks %}
+<div class="card table-card">{{ disk_table(disks[0]) }}</div>
+{% if disks[1] %}
+<details class="card table-card fold" data-remember="platten-in-pools">
+  <summary>{{ t('host.disks_more', n=disks[1]|length) }} <span class="sub">{{ t('host.disks_more_hint', percent=DISK_WARN) }}</span></summary>
+  {{ disk_table(disks[1]) }}
+</details>
+{% endif %}
+{% else %}<p class="muted">{{ t('host.no_disks') }}</p>{% endif %}
+
+<div class="section-row"><h2>{{ t('host.failed') }}</h2></div>
+{% if d.failed %}
+<div class="card"><ul class="plain-list">{% for unit in d.failed %}<li class="mono">{{ unit }}</li>{% endfor %}</ul></div>
+{% else %}<p class="muted">{{ t('host.no_failed') }}</p>{% endif %}
+
+<div class="section-row"><h2>{{ t('host.updates') }}{% if entry.updates_at %} <span class="tag {{ 'grey' if not entry.n_updates }}">{{ entry.n_updates }}</span>{% if entry.n_security %} <span class="tag level-warning">{{ t('host.security_n', n=entry.n_security) }}</span>{% endif %}{% endif %}</h2></div>
+{% if not entry.updates_at %}
+<p class="muted">{{ t('host.updates_pending') }}</p>
+{% elif not entry.manager %}
+<p class="muted">{{ t('host.updates_unknown') }}</p>
+{% else %}
+<p class="muted">{{ t('host.updates_text', when=entry.updates_at|dt) }}{% if lists_age is not none %} {{ t('host.lists_age', days=lists_age) }}{% endif %}</p>
+{% if entry.packages %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('host.package') }}</th><th class="hide-sm">{{ t('host.installed') }}</th><th>{{ t('host.available') }}</th><th class="hide-sm">{{ t('host.suite') }}</th></tr></thead>
+  <tbody>
+  {% for p in entry.packages %}
+  <tr><td><b>{{ p.name }}</b>{% if p.security %} <span class="tag level-warning">{{ t('host.security') }}</span>{% endif %}</td>
+    <td class="hide-sm mono">{{ p.from or '–' }}</td><td class="mono">{{ p.version }}</td><td class="hide-sm sub">{{ p.suite }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">{{ t('host.updates_none') }}</p>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

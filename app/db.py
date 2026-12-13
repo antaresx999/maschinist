@@ -280,10 +280,27 @@ CREATE INDEX idx_outbox_channel ON notify_outbox(channel_id);
 CREATE INDEX idx_outbox_incident ON notify_outbox(incident_id);
 """
 
+# Schritt 8: Linux-Server über SSH lesen (Etappe E7)
+V8 = """
+-- Stand eines Servers, wie ihn sein Betriebssystem über SSH nennt. data: die letzte gelungene Lesung;
+-- updates: ausstehende Updates (seltener gelesen). Der private Schlüssel von Maschinist steht verschlüsselt in settings.
+CREATE TABLE host_state (
+    system_id  INTEGER PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    ok         INTEGER NOT NULL DEFAULT 0,
+    error      TEXT NOT NULL DEFAULT '',
+    cause      TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT '{}',
+    read_at    TEXT,
+    updates    TEXT NOT NULL DEFAULT '{}',
+    updates_at TEXT
+);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8]
 
 
 def connect():

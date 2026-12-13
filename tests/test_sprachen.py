@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import audit, i18n, ipmi, metrics, modules, notify, systems, tasks, watch
+from app import audit, hosts, i18n, ipmi, metrics, modules, notify, ssh, systems, tasks, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -31,14 +31,18 @@ def test_jeder_verwendete_text_ist_vorhanden():
     for path in list((APP / "templates").glob("*.html")) + list(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source))          # t('schluessel')
-        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm)\.[a-z0-9_]+)['"]""", source))
+        used |= set(re.findall(r"""['"]((?:error|users|account|login|dash|level|module|nav|sys|audit|job|bak|ipmi|watch|ntf|con|kvm|host)\.[a-z0-9_]+)['"]""", source))
     for m in modules.MODULES:      # was geplant ist, zeigen nur Module, die noch nicht gebaut sind
         used |= {"mod.{}.{}".format(m["key"], part) for part in ("name", "desc") + (() if m.get("built") else ("plan",))}
     used |= {"audit.a_" + a for a in audit.ACTIONS} | {"job.kind_" + k for k in tasks.HANDLERS}
     used |= {"job.state_" + s for s in ("queued", "running", "done", "failed", "interrupted")}
     used |= {"bak.kind_" + k for k in ("auto", "manual", "restore")}
-    for kind in systems.KINDS:
-        used |= {"sys.kind_" + kind, "sys.err_user_" + kind, "sys.err_secret_" + kind}
+    for kind, spec in systems.KINDS.items():          # ein Zugang ohne Passwort (SSH) hat dazu keinen Fehlertext
+        used |= {"sys.kind_" + kind, "sys.err_user_" + kind} | ({"sys.err_secret_" + kind} if spec["secret"] else set())
+    used |= {"host.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending", "unconfirmed")}
+    used |= {"host.cause_" + k for k, _ in ssh.CAUSES} | {"host.cause_script", "host.cause_unconfirmed"}
+    used |= {"host.metric_" + k for k in ("load", "cpu", "mem", "swap", "disk")}
+    used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}
     used |= {"ipmi.level_" + k for k in ("ok", "warning", "critical", "down", "denied", "pending")} | {"ipmi.power_on", "ipmi.power_off"}
     used |= {"ipmi.status_" + k for k in ("ok", "nc", "cr", "nr", "na")} | {"ipmi.cause_silent", "ipmi.cause_cert"} | {"ipmi.cause_" + k for k, _ in ipmi.CAUSES}
@@ -77,12 +81,14 @@ def test_sprache_waehlen_vor_der_anmeldung():
 
 
 def test_sprache_gehoert_zum_konto(admin, make_user):
-    c = make_user("giulia", {"ipmi": 1, "systeme": 2}, lang="it")
+    c = make_user("giulia", {"ipmi": 1, "systeme": 2, "anwendungen": 1}, lang="it")
     assert "Ancora nessun sistema con accesso al BMC" in c.get("/ipmi").text or "Sistemi" in c.get("/ipmi").text
     html = c.get("/").text
-    assert "Ciao Giulia" in html and "Sistemi" in html and "Applicazioni" not in html
-    assert "Carico di processore" in c.get("/systeme").text
-    assert "Questo modulo non è abilitato" in c.get("/anwendungen").text      # auch Fehlermeldungen
+    assert "Ciao Giulia" in html and "Sistemi" in html and "Applicazioni" in html
+    assert "Ancora nessun sistema con accesso via SSH" in c.get("/systeme").text
+    assert "Salvare, applicare, esportare e importare modelli" in c.get("/anwendungen").text      # auch Listen
+    other_user = make_user("carlo", {"ipmi": 1}, lang="it")
+    assert "Questo modulo non è abilitato" in other_user.get("/anwendungen").text                 # auch Fehlermeldungen
     # Wahl in der Fusszeile gilt fürs Konto – auch auf einem anderen Gerät
     c.post("/sprache", data={"csrf": c.csrf, "lang": "en", "next": "/"})
     other = TestClient(app, headers={"accept-language": "de"})

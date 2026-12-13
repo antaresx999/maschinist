@@ -66,7 +66,7 @@ def test_rechte_je_modul(admin, make_user):
         assert c.get(m["path"]).status_code == expected, m["key"]
         if expected == 403:
             assert 'href="{}"'.format(m["path"]) not in html
-    assert "Dein Recht: Schreiben" in c.get("/systeme").text
+    assert "Noch kein System mit Zugang über SSH" in c.get("/systeme").text       # das Modul ist gebaut: seine eigene Seite
     assert c.get("/admin/benutzer").status_code == 403
     assert c.post("/admin/benutzer/neu", data={"csrf": c.csrf, "username": "x1", "password": "x" * 12}).status_code == 403
 
@@ -216,9 +216,9 @@ def test_schutz_kopfzeilen(anon):
 
 def test_modul_zeigt_was_geplant_ist(admin):
     """Solange ein Modul nicht gebaut ist, nennt seine Seite die Etappe und den Plan."""
-    page = admin.get("/systeme").text
-    assert "In Vorbereitung" in page and "Etappe E7" in page and "Watchdog mit Regeln" in page
-    assert "Etappe E11" in admin.get("/anwendungen").text and "In Vorbereitung" not in admin.get("/ipmi").text
+    page = admin.get("/anwendungen").text
+    assert "In Vorbereitung" in page and "Etappe E11" in page and "Vorlagen speichern, anwenden" in page
+    assert "In Vorbereitung" not in admin.get("/ipmi").text and "In Vorbereitung" not in admin.get("/systeme").text
     # Die Etappen stimmen mit dem Konzept überein
     konzept = (Path(__file__).parent.parent / "docs" / "konzept.md").read_text(encoding="utf-8")
     for stage, word in [("E2", "BMC lesen"), ("E7", "Linux lesen"), ("E11", "Anwendungen")]:

@@ -31,6 +31,12 @@ BACKUP_DIR = DATA_DIR / "sicherung"
 # IPMI: das Programm «ipmitool» (leer = im Suchpfad) und wie oft (Sekunden) die BMC abgefragt werden; 0 = nie von selbst
 IPMITOOL_BIN = _env("IPMITOOL_BIN", "")
 IPMI_SECONDS = int(_env("IPMI_SECONDS", "60"))
+# SSH: die Programme «ssh» und «ssh-keyscan» (leer = im Suchpfad) und wie oft (Sekunden) die Server abgefragt werden;
+# 0 = nie von selbst
+SSH_BIN = _env("SSH_BIN", "")
+SSH_KEYSCAN_BIN = _env("SSH_KEYSCAN_BIN", "")
+SSH_SECONDS = int(_env("SSH_SECONDS", "60"))
+RUN_DIR = DATA_DIR / "run"      # kurzlebige Dateien für den Aufruf von ssh; nur der Dienst darf hinein
 
 
 def ensure_dirs():

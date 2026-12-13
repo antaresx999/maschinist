@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ t('mod.systeme.name') }} · {{ site_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t('mod.systeme.name') }}</h1>
+    <p class="muted">{{ t('mod.systeme.desc') }}</p>
+  </div>
+</div>
+{% if not entries %}
+<div class="card empty">
+  <h2>{{ t('host.none_title') }}</h2>
+  <p class="muted">{{ t('host.none_text') }}</p>
+  {% if user.role == 'admin' %}<p><a class="btn" href="/admin/systeme">{{ t('nav.systems') }}</a></p>{% endif %}
+</div>
+{% else %}
+<div class="cards">
+  {% for e in entries %}
+  <a class="card tile state-{{ e.level }}" href="/systeme/{{ e.id }}">
+    <div class="tile-head">
+      <h2>{{ e.name }}</h2>
+      <span class="tag level-{{ e.level }}">{{ t('host.level_' ~ e.level) }}</span>
+    </div>
+    <p class="sub">{{ e.group_name or t('sys.no_group') }} · {{ e.ssh_address }}</p>
+    {% if e.level in ('down', 'denied', 'unconfirmed') %}
+    <p class="sub warn tile-foot">{{ t('host.cause_' ~ e.cause) if e.cause else (e.error or t('host.cause_unconfirmed')) }}</p>
+    {% elif e.level == 'pending' %}
+    <p class="sub tile-foot">{{ t('ipmi.pending_text') }}</p>
+    {% else %}
+    {% set d = e.data %}
+    <div class="kv">
+      <span>{{ t('host.load') }}</span><b>{{ '%.2f'|format(d.load[0]) if d.load[0] is not none else '–' }} <span class="sub">{{ t('host.cpus', n=d.os.cpus) }}</span></b>
+      {% if d.mem.percent is not none %}<span>{{ t('host.metric_mem') }}</span><b>{{ '%.0f'|format(d.mem.percent) }} %</b>{% endif %}
+      {% if d.disks %}{% set full = d.disks|sort(attribute='percent')|last %}<span>{{ t('host.fullest') }}</span><b class="{{ 'neg' if full.percent >= DISK_WARN }}">{{ '%.0f'|format(full.percent) }} % <span class="sub">{{ full.mount }}</span></b>{% endif %}
+      {% if e.n_updates %}<span>{{ t('host.updates') }}</span><b>{{ e.n_updates }}{% if e.n_security %} <span class="sub">{{ t('host.security_n', n=e.n_security) }}</span>{% endif %}</b>{% endif %}
+      {% if d.failed %}<span>{{ t('host.failed') }}</span><b class="neg">{{ d.failed|length }}</b>{% endif %}
+      {% if d.os.reboot %}<span>{{ t('host.reboot') }}</span><b>{{ t('host.yes') }}</b>{% endif %}
+    </div>
+    {% endif %}
+    <p class="sub tile-foot">{% if e.checked_at %}{{ t('ipmi.checked', when=e.checked_at|dt) }}{% if e.stale %} · <span class="warn">{{ t('ipmi.stale') }}</span>{% endif %}{% endif %}</p>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

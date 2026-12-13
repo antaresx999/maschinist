@@ -10,10 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import RELEASE, config, console, db, i18n, metrics, tasks  # noqa: F401 (metrics trägt seine Aufgabe beim Zeitgeber ein)
+from . import RELEASE, config, console, db, i18n, metrics, ssh, tasks  # noqa: F401 (metrics trägt seine Aufgabe beim Zeitgeber ein)
 from .routes import router
 from .routes_backup import router as backup_router
 from .routes_console import router as console_router
+from .routes_hosts import router as hosts_router
 from .routes_ipmi import router as ipmi_router
 from .routes_log import router as log_router
 from .routes_systems import router as systems_router
@@ -46,6 +47,7 @@ def first_admin():
 @asynccontextmanager
 async def lifespan(app):
     first_admin()
+    ssh.sweep()
     tasks.start()
     yield
     console.close_all()
@@ -69,6 +71,7 @@ app.include_router(backup_router)
 app.include_router(console_router)
 app.include_router(ipmi_router)
 app.include_router(watch_router)
+app.include_router(hosts_router)
 
 
 @app.middleware("http")

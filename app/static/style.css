@@ -168,7 +168,7 @@ pre.log { margin: 0; padding: .8rem 1rem; background: var(--bg); border: 1px sol
 .tag.level-warning { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .tag.level-critical, .tag.level-down, .tag.level-denied { background: color-mix(in srgb, var(--neg) 14%, transparent); color: var(--neg); }
 .tag.level-pending { background: var(--bg); color: var(--muted); }
-.card.tile.state-critical, .card.tile.state-down, .card.tile.state-denied { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
+.card.tile.state-critical, .card.tile.state-down, .card.tile.state-denied, .card.tile.state-unconfirmed { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
 .card.tile.state-warning { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .kv b .sub { font-weight: 400; }
 .neg { color: var(--neg); }
@@ -231,6 +231,17 @@ body.console-window { height: 100vh; min-height: 0; background: #000; overflow: 
 .console-empty h1 { font-size: 1.15rem; margin: 0 0 .4rem; color: #fff; }
 .console-empty p { margin: 0; max-width: 34rem; }
 .card h3 { font-size: .95rem; margin: 1.1rem 0 .3rem; }
+
+/* Modul Systeme */
+.tag.level-unconfirmed { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.plain-list { margin: 0; padding-left: 1.1rem; }
+.plain-list li { margin: .15rem 0; }
+.steps h3 { font-size: .95rem; margin: 1.2rem 0 .3rem; }
+pre.log.wrap { white-space: pre-wrap; word-break: break-all; }
+
+details.fold { margin-top: .6rem; }
+details.fold > summary { cursor: pointer; padding: .7rem 1rem; font-weight: 600; font-size: .92rem; }
+details.fold > summary .sub { font-weight: 400; margin-left: .4rem; }
 
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }

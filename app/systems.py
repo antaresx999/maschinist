@@ -26,6 +26,9 @@ KINDS = {
     "bmc": {"port": 623, "user": re.compile(r"[\x21-\x7e]{1,16}"), "secret": re.compile(r"[\x20-\x7e]{1,20}"),
             "options": {"privilege": ("USER", "OPERATOR", "ADMINISTRATOR"), "protocol": ("ipmi", "redfish")},
             "ports": {"ipmi": 623, "redfish": 443}},
+    # SSH: kein Passwort – Maschinist meldet sich mit seinem eigenen Schlüssel an. ``keep``: Angaben, die Maschinist
+    # selbst zum Zugang merkt und die bleiben, solange Adresse und Port dieselben sind (der bestätigte Schlüssel des Servers).
+    "ssh": {"port": 22, "user": re.compile(r"[a-z_][a-z0-9_\-]{0,31}"), "secret": None, "keep": ("host_key",)},
 }
 
 NAME_MAX, NOTE_MAX, TAGS_MAX, TAG_MAX = 60, 2000, 12, 30
@@ -221,8 +224,10 @@ def save_access(conn, system_id, kind, form):
     if not spec["user"].fullmatch(username):
         raise Invalid("sys.err_user_" + kind)
     secret = str(form.get("secret") or "")
-    current = conn.execute("SELECT secret FROM accesses WHERE system_id=? AND kind=?", (system_id, kind)).fetchone()
-    if secret:
+    current = conn.execute("SELECT secret, address, port, options FROM accesses WHERE system_id=? AND kind=?", (system_id, kind)).fetchone()
+    if spec["secret"] is None:
+        sealed = ""
+    elif secret:
         if not spec["secret"].fullmatch(secret):
             raise Invalid("sys.err_secret_" + kind)
         sealed = vault.encrypt(secret, _purpose(system_id, kind))
@@ -230,13 +235,32 @@ def save_access(conn, system_id, kind, form):
         sealed = current["secret"]
     else:
         raise Invalid("sys.err_secret_missing")
-    options = json.dumps({key: str(form.get(key)) for key, allowed in spec.get("options", {}).items() if form.get(key) in allowed})
+    chosen = {key: str(form.get(key)) for key, allowed in spec.get("options", {}).items() if form.get(key) in allowed}
+    if current and (current["address"], current["port"]) == (address, port):
+        before = json.loads(current["options"] or "{}")
+        chosen.update({key: before[key] for key in spec.get("keep", ()) if key in before})
+    options = json.dumps(chosen)
     if current:
         conn.execute("UPDATE accesses SET address=?, port=?, username=?, secret=?, options=?, changed_at=datetime('now') "
                      "WHERE system_id=? AND kind=?", (address, port, username, sealed, options, system_id, kind))
     else:
         conn.execute("INSERT INTO accesses (system_id, kind, address, port, username, secret, options) VALUES (?,?,?,?,?,?,?)",
                      (system_id, kind, address, port, username, sealed, options))
+
+
+def set_option(conn, system_id, kind, **values):
+    """Trägt beim Zugang Angaben nach, die Maschinist selbst merkt (None entfernt eine). Gibt zurück, ob es den Zugang gibt."""
+    row = conn.execute("SELECT options FROM accesses WHERE system_id=? AND kind=?", (system_id, kind)).fetchone()
+    if not row:
+        return False
+    options = json.loads(row["options"] or "{}")
+    for key, value in values.items():
+        if value is None:
+            options.pop(key, None)
+        else:
+            options[key] = value
+    conn.execute("UPDATE accesses SET options=?, changed_at=datetime('now') WHERE system_id=? AND kind=?", (json.dumps(options), system_id, kind))
+    return True
 
 
 def delete_access(conn, system_id, kind):

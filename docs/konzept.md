@@ -58,6 +58,8 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 10 | Die Textkonsole läuft über `ipmitool sol activate` an einem Pseudo-Terminal; im Browser zeichnet **xterm.js** (MIT, mitgeliefert unter `app/static/xterm/`, unverändert, mit Prüfsumme). Die Ausgabe geht als Ereignisstrom (Server-Sent Events) zum Browser, die Eingabe als gewöhnliche Anfrage zurück – ohne WebSocket, also ohne weitere Bibliothek und ohne besondere Einstellung an einem vorgeschalteten Proxy | 2026-12-13 |
 | 11 | Die grafische Konsole kommt in Stufen. **Stufe 1 (gebaut):** Neuere Supermicro-BMC geben über Redfish eine Adresse ihrer eigenen Konsole im Browser heraus, mit einem Schlüssel für genau eine Sitzung. Maschinist holt sie und schickt den Browser dorthin – ohne Anmeldung am BMC und ohne Umweg durch die Oberfläche des Herstellers. Das ist wenig Code, hängt an keiner Bildkodierung und zeigt zuerst, ob die Konsole des Herstellers im eigenen Browser taugt. Durchreichen durch Maschinist oder ein eigener Betrachter (noVNC) folgen nur, wenn Stufe 1 nicht genügt | 2026-12-13 |
 | 12 | Bei der grafischen Konsole **bleibt es bei Stufe 1** (Absprung in die Konsole des BMC). Sie öffnet sich am echten Gerät in einem neuen Fenster und lässt sich bedienen; der Hinweis des Herstellers zur Videoaufzeichnung wird hingenommen. Durchreichen und eigener Betrachter werden nicht gebaut | 2026-12-13 |
+| 13 | Auf den Servern meldet sich Maschinist als **eigener Benutzer mit fester Befehlsliste** an, nicht als Root (Antwort auf Frage 6). Durchgesetzt wird das auf dem Server: Der Schlüssel von Maschinist ist in `authorized_keys` an ein einziges Programm gebunden (`maschinist-lesen`), das nur die Aufträge annimmt, die in ihm stehen. Für Updates (E8) und Konfigurationsdateien (E11) kommen einzelne Freigaben dazu. Damit entfällt das freie **SSH-Terminal**: Ein Benutzer, der nur ein Programm starten darf, hat keine Shell. Eine Shell gibt es über die Textkonsole (E5) | 2026-12-13 |
+| 14 | SSH läuft über das Programm `ssh` (OpenSSH), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool (Entscheid 7): Jeder Aufruf lässt sich auf der Befehlszeile nachstellen, und der Installer bringt das Programm schon mit. Der private Schlüssel liegt verschlüsselt in der Datenbank und steht nur für die Dauer eines Aufrufs als Datei da | 2026-12-13 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -277,6 +279,39 @@ angestossen werden sollen, ist offen (Frage 8).
 **Zugang einrichten.** Maschinist erzeugt ein eigenes Schlüsselpaar. Zum Einrichten zeigt es einen Befehl für den
 Zielserver: Er legt den Benutzer an, hinterlegt den öffentlichen Schlüssel und die Liste der erlaubten Befehle.
 
+**Gebaut (E7, Entscheide 13 und 14).**
+
+- *Schlüsselpaar:* eines für ganz Maschinist (Ed25519), beim ersten Mal erzeugt. Der private Schlüssel liegt
+  verschlüsselt in der Datenbank und geht mit ihr in die Sicherung.
+- *Einrichten in drei Schritten,* beim Zugang des Systems: (1) Befehle für den Server – Benutzer anlegen, das
+  Programm `maschinist-lesen` von Maschinist holen, den Schlüssel so hinterlegen, dass er nur dieses Programm starten
+  kann, ohne Weiterleitungen und ohne Terminal; (2) den Schlüssel des Servers abrufen, den Fingerabdruck vergleichen
+  und bestätigen; (3) die Verbindung prüfen.
+- *Der Server legt fest, was Maschinist darf.* `maschinist-lesen` nimmt nur die Aufträge «lesen» und «updates» an,
+  liest nur und ändert nichts. Alles andere weist es ab.
+- *Schlüssel des Servers:* Ohne bestätigten Schlüssel verbindet sich Maschinist nicht. Zeigt der Server später einen
+  anderen, kommt keine Verbindung zustande; nach einer geänderten Adresse oder einem geänderten Port ist neu zu
+  bestätigen.
+- *Lesen jede Minute:* Betriebssystem und Kernel, Rechnername, Laufzeit, Last, Prozessor, Arbeitsspeicher,
+  Auslagerung, Platten, fehlgeschlagene Dienste, ob ein Neustart nötig ist. Alle sechs Stunden und auf «Jetzt
+  abfragen»: ausstehende Updates mit Herkunft, Sicherheitsupdates hervorgehoben (zuerst `apt`).
+- *Verlauf:* Last, Prozessor, Arbeitsspeicher, Auslagerung und jede Platte, mit Grafik. Die Belegung der Platten kommt
+  nur alle fünf Minuten in den Verlauf – sie ändert sich langsam, und ein Proxmox-Server nennt zwei Dutzend davon.
+- *ZFS:* Wie voll ein Pool ist, zeigt `df` nicht. Das Skript meldet darum die Pools selbst (`zpool list`), neben den
+  Dateisystemen darin. Was keine Platte ist (etwa die Verwaltung von Proxmox unter /etc/pve), lässt es weg.
+  In der Anzeige stehen die Dateisysteme in den Pools – bei Proxmox je Container eines – eingeklappt; eines, das
+  selbst ab 90 Prozent belegt ist, bleibt immer zu sehen.
+- *Fassung des Skripts:* Es nennt seine Fassung. Liegt auf einem Server eine ältere, als Maschinist mitbringt, geht
+  es weiter wie bisher – mit einem Hinweis und dem Befehl zum Erneuern.
+- *Auffälligkeiten* für die Anzeige: Platte ab 90 Prozent belegt (ab 97 kritisch), fehlgeschlagene Dienste. Regeln
+  mit eigenen Schwellen und Meldungen kommen mit dem Watchdog für Betriebssysteme (E10).
+- *Wenn es nicht geht,* nennt Maschinist die Ursache: Schlüssel abgelehnt, anderer Schlüssel des Servers, keine
+  Verbindung, falsches Programm auf dem Server. Nach einer Ablehnung wartet es eine Viertelstunde, bevor es von
+  selbst wieder anklopft.
+
+Nicht gebaut: das SSH-Terminal (entfällt mit Entscheid 13), andere Paketverwalter als `apt`, Netzwerk und
+Temperaturen des Betriebssystems, Meldungen zu Werten des Betriebssystems (E10).
+
 **Kennzahlen.** Jede Minute: Last, Prozessor, Arbeitsspeicher, Auslagerung, Platten (belegt, frei), Laufzeit,
 Betriebssystem und Kernel, fehlgeschlagene Dienste, ausstehende Updates (davon Sicherheitsupdates), ob ein
 Neustart nötig ist.
@@ -390,7 +425,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E4 | Watchdog I und Benachrichtigungen: Erreichbarkeit von aussen (Ping, Ports), Regeln auf den Zustand des BMC, Kanäle E-Mail und Gotify, Ruhezeit, Wartung, Wiederholung | gebaut (0.7.0). Geprüft gegen einen nachgestellten Mailserver und ein nachgestelltes Gotify; an echten Diensten siehe Frage 16. Nicht gebaut: «Wer überwacht den Maschinisten?» (Aufruf einer fremden Adresse) |
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | gebaut (0.8.0). Geprüft gegen die Konsole des nachgestellten ipmitool und an drei echten Servern (Baureihen X12 und X13): Verbindung über den BMC und Anmeldung am Betriebssystem. Rest siehe Frage 17 |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
-| E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | offen |
+| E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
 | E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | offen |
 | E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
@@ -429,11 +464,11 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 3 | Welche Supermicro-Platinen sind es (genaue Bezeichnung)? Davon hängt ab, was neben IPMI geht (Redfish), welcher Weg zur grafischen Konsole passt und was eine Lizenz verlangt | E2, E3, E6 |
 | 4 | Welcher Server darf zum Prüfen aus- und eingeschaltet werden? Je BMC braucht es einen Benutzer für Maschinist | E2, E3 |
 | 5 | ~~Welche Kanäle für Meldungen zuerst?~~ Beantwortet: E-Mail und Gotify (Entscheid 9) | E4 |
-| 6 | SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root? Das Bearbeiten beliebiger Konfigurationsdateien (Modul 3) verlangt praktisch Root | E7, E11 |
+| 6 | ~~SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root?~~ Beantwortet: eigener Benutzer (Entscheid 13) | E7, E11 |
 | 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
 | 8 | Synology: Sollen Updates von DSM angestossen werden oder nur gemeldet? Was SNMP und die Schnittstelle von DSM an diesem Modell liefern, ist am Gerät zu prüfen | E9 |
 | 9 | Rechte feiner als je Modul – je Gruppe von Systemen (etwa: darf nur die Testserver schalten)? | E1 |
-| 10 | Wahl der Bibliotheken: vorgesehen sind `asyncssh` (SSH) und `pysnmp` (SNMP) – beide ohne eigenen Maschinencode. Zu prüfen am Anfang der jeweiligen Etappe. Für IPMI siehe Entscheid 7 | E7, E9 |
+| 10 | Wahl der Bibliotheken: Für SSH ist sie entschieden (Entscheid 14: das Programm `ssh`). Für SNMP ist `pysnmp` vorgesehen – zu prüfen am Anfang von E9 | E9 |
 | 11 | Mit welchen Anwendungen beginnt Modul 3 (für die ersten Vorlagen)? | E11 |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
 | 13 | ~~Grafische Konsole: Java oder Fenster im Browser?~~ Beantwortet am Gerät: Die BMC der Baureihen X12 und X13 haben eine Konsole im Browser (Weg 2). Offen bleibt: ISO-Datei als virtuelles Laufwerk einlegen | E6 |
@@ -442,3 +477,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 16 | Meldungen an echten Diensten: Der Versand ist nur gegen nachgestellte Dienste geprüft. Am echten Mailserver und am echten Gotify-Server zeigt die Probe-Meldung des Kanals, ob Adresse, Anmeldung, Verschlüsselung und Schlüssel stimmen. Offen ist auch, ob Ping auf dem Rechner von Maschinist ohne besondere Rechte geht (unter Debian üblicherweise ja) | E4 |
 | 17 | Textkonsole an echten Geräten, Rest: Verbindung und Anmeldung am Betriebssystem gehen an drei Servern. Ungeprüft ist, ob Start und BIOS in der Konsole erscheinen, und die Knöpfe für Del, F2, F11 und F12: Sie senden die Schreibweise für die Terminalart VT-UTF8; ein BIOS mit anderer Einstellung versteht sie nicht | E5 |
 | 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |
+| 19 | Linux lesen an echten Servern, Rest: Drei Proxmox-Server (Debian 13) sind mit den gezeigten Befehlen eingerichtet und werden gelesen, samt der Belegung ihrer ZFS-Pools; das Skript lief auch im CI unter Ubuntu und von Hand unter Debian 13 auf ARM. Ungeprüft: Server mit eigener Einschränkung der SSH-Benutzer (`AllowUsers`), andere Distributionen, ein Server mit ausstehenden Sicherheitsupdates. Die Zahl der Updates stammt aus den Paketlisten, die der Server schon hat; neu geladen werden sie erst mit E8 | E7 |
