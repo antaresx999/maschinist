@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ t('plan.title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('plan.title') }}</h1>
+    <p class="muted">{{ t('plan.intro') }}</p>
+  </div>
+  {% if can_write %}<a class="btn primary" href="/systeme/plaene/neu">{{ t('plan.new') }}</a>{% endif %}
+</div>
+{% if not plans %}
+<div class="card empty"><h2>{{ t('plan.none_title') }}</h2><p class="muted">{{ t('plan.none_text') }}</p></div>
+{% else %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('plan.name') }}</th><th class="hide-sm">{{ t('plan.mode') }}</th><th>{{ t('plan.servers') }}</th><th>{{ t('plan.schedule') }}</th><th>{{ t('plan.last_run') }}</th></tr></thead>
+  <tbody>
+  {% for p in plans %}
+  <tr>
+    <td>{% if can_write %}<a href="/systeme/plaene/{{ p.id }}"><b>{{ p.name }}</b></a>{% else %}<b>{{ p.name }}</b>{% endif %}</td>
+    <td class="hide-sm">{{ t('upd.mode_' ~ p.mode) }}{% if p.reboot %} <span class="tag grey">{{ t('plan.with_reboot') }}</span>{% endif %}</td>
+    <td>{{ p.system_names|join(' → ') or '–' }}</td>
+    <td>{% if p.next %}{{ t('plan.next', when=p.next) }}{% else %}<span class="sub">{{ t('plan.no_schedule') }}</span>{% endif %}</td>
+    <td>{% if p.last %}<a href="/systeme/plaene/lauf/{{ p.last.id }}">{{ p.last.created_at|dt }}</a> <span class="tag {{ 'state-new' if p.last.state == 'done' else 'state-error' if p.last.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ p.last.state) }}</span>{% else %}–{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

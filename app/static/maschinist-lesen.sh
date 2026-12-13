@@ -8,11 +8,13 @@
 # Aufträge, die nur lesen und nichts ändern:
 #   lesen     Betriebssystem, Last, Prozessor, Arbeitsspeicher, Platten, fehlgeschlagene Dienste (dauert gut eine Sekunde)
 #   updates   ausstehende Updates nach den Paketlisten, die der Server schon hat (lädt nichts neu), und welche davon
-#             apt zurückhielte, weil dafür andere Pakete entfernt oder ersetzt werden müssten (nur durchgerechnet)
+#             apt zurückhielte, weil dafür andere Pakete entfernt oder ersetzt werden müssten (nur durchgerechnet);
+#             dazu die gesperrten Pakete (apt-mark hold) und die, die niemand mehr braucht (nur durchgerechnet)
 #
 # Aufträge, die etwas ändern – nur, wenn der Server sie eigens freigibt (sudo-Regel für maschinist-pflegen):
 #   listen                         Paketlisten neu laden
-#   einspielen alles|sicherheit|voll   Updates einspielen, als eigener Lauf auf dem Server
+#   einspielen alles|sicherheit|voll|aufraeumen   Updates einspielen und aufräumen, als eigener Lauf auf dem Server
+#   sperren <Paket>, entsperren <Paket>   ein Paket von Updates ausnehmen (apt-mark hold) oder wieder zulassen
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -21,7 +23,7 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=4
+VERSION=5
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -45,7 +47,11 @@ pflegen=
 case "$#:$verb:$arg" in
     1:lesen:|1:updates:) ;;
     1:listen:|1:neustart:) pflegen=1 ;;
-    2:einspielen:alles|2:einspielen:sicherheit|2:einspielen:voll) pflegen=1 ;;
+    2:einspielen:alles|2:einspielen:sicherheit|2:einspielen:voll|2:einspielen:aufraeumen) pflegen=1 ;;
+    2:sperren:*|2:entsperren:*)       # der Name eines Pakets: Kleinbuchstaben, Ziffern und + . : - (beginnt nicht damit)
+        case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
+        [ "${#arg}" -le 100 ] || deny
+        pflegen=1 ;;
     2:stand:*)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny
@@ -135,6 +141,12 @@ if [ "$verb" = "updates" ]; then
         echo "[kept]"
         apt-get -s upgrade --with-new-pkgs 2>/dev/null |
             awk '/^The following packages have been kept back:/ { on = 1; next } on && /^  / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' | head -n 500
+        # Pakete, die der Administrator von Updates ausgenommen hat
+        echo "[held]"
+        apt-mark showhold 2>/dev/null | head -n 500
+        # Pakete, die als Abhängigkeit kamen und die niemand mehr braucht – was «autoremove» entfernte (durchgerechnet)
+        echo "[unused]"
+        apt-get -s autoremove 2>/dev/null | awk '$1 == "Remv" { print $2 }' | head -n 500
     else
         echo "manager="
     fi

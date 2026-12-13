@@ -106,15 +106,21 @@
 <p class="muted">{{ t('host.updates_text', when=entry.updates_at|dt) }}{% if lists_age is not none %} {{ t('host.lists_age', days=lists_age) }}{% endif %}</p>
 {% if entry.packages %}
 <div class="card table-card"><table class="table">
-  <thead><tr><th>{{ t('host.package') }}</th><th class="hide-sm">{{ t('host.installed') }}</th><th>{{ t('host.available') }}</th><th class="hide-sm">{{ t('host.suite') }}</th></tr></thead>
+  <thead><tr><th>{{ t('host.package') }}</th><th class="hide-sm">{{ t('host.installed') }}</th><th>{{ t('host.available') }}</th><th class="hide-sm">{{ t('host.suite') }}</th>{% if can_write and entry.can_clean %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for p in entry.packages %}
-  <tr><td><b>{{ p.name }}</b>{% if p.security %} <span class="tag level-warning">{{ t('host.security') }}</span>{% endif %}{% if p.kept %} <span class="tag grey">{{ t('host.kept') }}</span>{% endif %}</td>
-    <td class="hide-sm mono">{{ p.from or '–' }}</td><td class="mono">{{ p.version }}</td><td class="hide-sm sub">{{ p.suite }}</td></tr>
+  <tr><td><b>{{ p.name }}</b>{% if p.security %} <span class="tag level-warning">{{ t('host.security') }}</span>{% endif %}{% if p.kept %} <span class="tag grey">{{ t('host.kept') }}</span>{% endif %}{% if p.held %} <span class="tag grey">{{ t('host.held') }}</span>{% endif %}</td>
+    <td class="hide-sm mono">{{ p.from or '–' }}</td><td class="mono">{{ p.version }}</td><td class="hide-sm sub">{{ p.suite }}</td>
+    {% if can_write and entry.can_clean %}<td class="row-actions"><form method="post" action="/systeme/{{ entry.id }}/sperre"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="paket" value="{{ p.name }}"><input type="hidden" name="an" value="{{ '0' if p.held else '1' }}"><button class="btn sm">{{ t('upd.unhold') if p.held else t('upd.hold') }}</button></form></td>{% endif %}</tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% else %}<p class="muted">{{ t('host.updates_none') }}</p>{% endif %}
+{% if entry.unused %}
+<details class="fold"><summary>{{ t('host.unused', n=entry.n_unused) }}</summary>
+  <p class="sub mono">{{ entry.unused|join(' ') }}</p>
+</details>
+{% endif %}
 {% endif %}
 
 {% if can_write and entry.manager %}
@@ -124,13 +130,32 @@
   <p class="muted">{{ t('upd.text') }}</p>
   <div class="actions left wrap">
     <form method="post" action="/systeme/{{ entry.id }}/listen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('upd.lists') }}</button></form>
-    <a class="btn {{ 'primary' if entry.n_updates }}" href="/systeme/{{ entry.id }}/eingriff?art=alles">{{ t('upd.act_alles') }}{% if entry.n_updates %} ({{ entry.n_updates }}){% endif %}</a>
+    <a class="btn {{ 'primary' if entry.n_open }}" href="/systeme/{{ entry.id }}/eingriff?art=alles">{{ t('upd.act_alles') }}{% if entry.n_open %} ({{ entry.n_open }}){% endif %}</a>
     {% if entry.n_security %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=sicherheit">{{ t('upd.act_sicherheit') }} ({{ entry.n_security }})</a>{% endif %}
     {% if entry.n_kept and entry.can_full %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=voll">{{ t('upd.act_voll') }} ({{ entry.n_kept }})</a>{% endif %}
+    {% if entry.n_unused and entry.can_clean %}<a class="btn" href="/systeme/{{ entry.id }}/eingriff?art=aufraeumen">{{ t('upd.act_aufraeumen') }} ({{ entry.n_unused }})</a>{% endif %}
     <a class="btn {{ 'danger' if d.os.reboot }}" href="/systeme/{{ entry.id }}/eingriff?art=neustart">{{ t('upd.act_neustart') }}</a>
   </div>
+  {% if entry.can_clean %}<p class="hint">{{ t('upd.clean_text') }}</p>{% endif %}
+  {% if entry.n_held %}<p class="hint">{{ t('upd.held_n', n=entry.n_held) }}</p>{% endif %}
   {% if entry.n_kept %}<p class="hint">{{ t('upd.kept', n=entry.n_kept) }}{% if not entry.can_full %} {{ t('upd.kept_old') }}{% endif %}</p>{% endif %}
   {% if entry.pflegen_old %}<p class="hint">{{ t('upd.pflegen_old') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>{% endif %}
+  {% if entry.can_clean %}
+  <h3>{{ t('upd.holds') }}</h3>
+  <p class="muted">{{ t('upd.holds_text') }}</p>
+  {% if entry.held %}
+  <table class="table"><tbody>
+    {% for name in entry.held %}
+    <tr><td class="mono">{{ name }}</td><td class="row-actions"><form method="post" action="/systeme/{{ entry.id }}/sperre"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="paket" value="{{ name }}"><input type="hidden" name="an" value="0"><button class="btn sm">{{ t('upd.unhold') }}</button></form></td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% endif %}
+  <form class="hold-form" method="post" action="/systeme/{{ entry.id }}/sperre">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="an" value="1">
+    <label>{{ t('upd.hold_name') }}<input name="paket" required maxlength="100" pattern="[a-z0-9][a-z0-9+.:\-]*" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button class="btn">{{ t('upd.hold') }}</button>
+  </form>
+  {% endif %}
   {% else %}
   <p class="muted">{{ t('upd.locked') }}{% if user.role == 'admin' %} <a href="/admin/systeme/{{ entry.id }}#zugang-ssh">{{ t('nav.systems') }}</a>{% endif %}</p>
   {% endif %}

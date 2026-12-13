@@ -75,7 +75,7 @@ def test_lesung_lesen():
     assert data["mem"] == {"total": 32768000, "available": 24576000, "percent": 25.0, "swap": 4096000, "swap_percent": 0.0}
     # der ZFS-Pool zuerst, mit seinem Namen; dann die Dateisysteme nach Einhängepunkt – auch mit Leerzeichen
     assert [d["mount"] for d in data["disks"]] == ["tank", "/", "/boot/efi", "/mnt/ablage mit leerzeichen", "/srv"]
-    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 4)
+    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 5)
     root = data["disks"][1]
     assert (root["source"], root["type"], root["size"], root["percent"]) == ("/dev/sda2", "ext4", 102400000, 42.1)
     assert data["failed"] == [] and hosts.level_of(data) == ("ok", [])
@@ -98,7 +98,7 @@ def test_lesung_lesen():
     assert thin["mem"]["percent"] is None and thin["mem"]["swap_percent"] is None and thin["disks"] == [] and thin["cpu"] is None
     assert thin["load"] == [None, None, None] and thin["os"]["cpus"] == 1 and hosts.values_of(thin)["os:load"] is None
     # etwas anderes als das Programm von Maschinist, oder eine abgebrochene Antwort
-    for text in ("", "Linux muster1 6.12\n", "maschinist-lesen 4 updates\n[ende]\n", READ.format(used=1, free=1, failed="", reboot=0, uptime=1, pflegen=1)[:200]):
+    for text in ("", "Linux muster1 6.12\n", "maschinist-lesen 5 updates\n[ende]\n", READ.format(used=1, free=1, failed="", reboot=0, uptime=1, pflegen=1)[:200]):
         with pytest.raises(ssh.SshError) as info:
             hosts.parse(text)
         assert info.value.cause == "script"
@@ -110,7 +110,7 @@ def test_updates_lesen():
     assert [(p["name"], p["version"], p["from"], p["security"]) for p in found["packages"]] == [
         ("libmuster3", "3.0.17-1~deb13u2", "3.0.17-1~deb13u1", True), ("muster-werkzeug", "2.41-5", "2.41-4", False),
         ("linux-image-muster", "6.12.57-1", "6.12.48-1", True), ("neues-paket", "1.0-1", "", False)]
-    assert hosts.parse_updates("maschinist-lesen 1 updates\n[updates]\nmanager=\n[ende]\n") == {"manager": "", "lists": None, "packages": []}
+    assert hosts.parse_updates("maschinist-lesen 1 updates\n[updates]\nmanager=\n[ende]\n") == {"manager": "", "lists": None, "packages": [], "held": [], "unused": []}
     assert not any(p["kept"] for p in found["packages"])
     # was apt zurückhielte, ist an den Paketen vermerkt
     kept = hosts.parse_updates(UPDATES.replace("[kept]\n", "[kept]\nmuster-werkzeug\nnicht-in-der-liste\n"))
@@ -357,7 +357,7 @@ def test_skript_nimmt_nur_seine_auftraege_an():
     assert out.returncode == 64
     out = run_script(SSH_ORIGINAL_COMMAND="updates")
     assert out.returncode == 0 and out.stdout.startswith("maschinist-lesen {} updates\n".format(hosts.SCRIPT_VERSION))
-    assert out.stdout.endswith("[ende]\n") and hosts.SCRIPT_VERSION >= 4
+    assert out.stdout.endswith("[ende]\n") and hosts.SCRIPT_VERSION >= 5
     hosts.parse_updates(out.stdout)
 
 

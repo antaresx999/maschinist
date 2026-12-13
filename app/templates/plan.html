@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ edit.name if edit else t('plan.new') }} · {{ t('plan.title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> › <a href="/systeme/plaene">{{ t('plan.title') }}</a> ›</p>
+<div class="page-head"><h1>{{ edit.name if edit else t('plan.new') }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ t(error) }}</div>{% endif %}
+<form class="card" method="post" action="/systeme/plaene/{{ edit.id if edit else 'neu' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+  <label class="narrow-field">{{ t('plan.name') }}<input name="name" required maxlength="60" value="{{ v.name }}" autocomplete="off"></label>
+  <fieldset class="plain">
+    <legend>{{ t('plan.mode') }}</legend>
+    {% for m in MODES %}<label class="check"><input type="radio" name="mode" value="{{ m }}"{{ ' checked' if v.mode == m }}> {{ t('plan.mode_' ~ m) }}</label>{% endfor %}
+    <p class="hint">{{ t('plan.mode_hint') }}</p>
+  </fieldset>
+  <fieldset class="plain">
+    <legend>{{ t('plan.servers') }}</legend>
+    <p class="muted">{{ t('plan.servers_text') }}</p>
+    {% if groups and not edit %}<p class="sub">{{ t('plan.from_group') }} {% for gid, gname in groups %}<a href="/systeme/plaene/neu?gruppe={{ gid }}">{{ gname }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+    {% if servers %}
+    <table class="table">
+      <thead><tr><th>{{ t('plan.position') }}</th><th>{{ t('audit.system') }}</th><th class="hide-sm">{{ t('sys.group') }}</th><th>{{ t('host.updates') }}</th></tr></thead>
+      <tbody>
+      {% for s in servers %}
+      <tr>
+        <td><input class="narrow-num" type="number" name="pos_{{ s.id }}" min="1" max="999" value="{{ v.pos.get(s.id, '') }}" aria-label="{{ t('plan.position') }}: {{ s.name }}"></td>
+        <td><b>{{ s.name }}</b>{% if not s.can_update %} <span class="tag grey">{{ t('sys.ssh_update_off') }}</span>{% endif %}</td>
+        <td class="hide-sm sub">{{ s.group_name or t('sys.no_group') }}</td>
+        <td>{{ s.n_open if s.updates_at else '–' }}{% if s.read and s.data.os.reboot %} <span class="tag level-warning">{{ t('host.reboot') }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">{{ t('host.none_text') }}</p>{% endif %}
+  </fieldset>
+  <fieldset class="plain">
+    <legend>{{ t('plan.behaviour') }}</legend>
+    <label class="check"><input type="checkbox" name="reboot" value="1"{{ ' checked' if v.reboot }}> {{ t('plan.reboot') }}</label>
+    <p class="hint">{{ t('plan.reboot_hint') }}</p>
+    <label class="check"><input type="checkbox" name="keep_going" value="1"{{ ' checked' if v.keep_going }}> {{ t('plan.keep_going') }}</label>
+    <label class="narrow-field">{{ t('plan.notify') }}
+      <select name="notify">{% for n in NOTIFY %}<option value="{{ n }}"{{ ' selected' if v.notify == n }}>{{ t('plan.notify_' ~ n) }}</option>{% endfor %}</select></label>
+    <p class="hint">{{ t('plan.notify_hint') }}</p>
+  </fieldset>
+  <fieldset class="plain">
+    <legend>{{ t('plan.schedule') }}</legend>
+    <label class="check"><input type="checkbox" name="scheduled" value="1"{{ ' checked' if v.scheduled }}> {{ t('plan.scheduled') }}</label>
+    <div class="plan-days">{% for d in range(7) %}<label class="check"><input type="checkbox" name="day_{{ d }}" value="1"{{ ' checked' if d in v.days }}> {{ t('plan.day_' ~ d) }}</label>{% endfor %}</div>
+    <div class="row narrow-row">
+      <label>{{ t('plan.start') }}<input type="time" name="start_at" value="{{ v.start_at }}"></label>
+      <label>{{ t('plan.window') }}<input type="number" name="window_min" min="{{ WINDOW[0] }}" max="{{ WINDOW[1] }}" value="{{ v.window_min }}"></label>
+    </div>
+    <p class="hint">{{ t('plan.window_hint', now=now) }}{% if next %} {{ t('plan.next', when=next) }}.{% endif %}</p>
+  </fieldset>
+  <div class="actions">
+    <a class="btn" href="/systeme/plaene">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('plan.save') }}</button>
+  </div>
+</form>
+
+{% if edit %}
+<form class="card narrow danger-zone" method="post" action="/systeme/plaene/{{ edit.id }}" id="ausfuehren">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="run">
+  <h2>{{ t('plan.run') }}</h2>
+  {% if busy %}<p class="notice">{{ t('plan.busy') }} <a href="/systeme/plaene/lauf/{{ busy }}">{{ t('plan.run_title', n=busy) }}</a></p>{% else %}
+  <p>{{ t('plan.run_text') }}</p>
+  <p class="sub">{{ edit.system_names|join(' → ') or '–' }} · {{ t('upd.mode_' ~ edit.mode) }}</p>
+  <label>{{ t('plan.type_name', name=edit.name) }}<input name="confirm" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <p class="hint">{{ t('upd.act_logged') }}</p>
+  <div class="actions"><button class="btn danger">{{ t('plan.run') }}</button></div>
+  {% endif %}
+</form>
+
+{% if runs %}
+<div class="card">
+  <h2>{{ t('upd.runs') }}</h2>
+  <table class="table"><tbody>
+    {% for run in runs %}
+    <tr><td class="nowrap"><a href="/systeme/plaene/lauf/{{ run.id }}">{{ run.created_at|dt }}</a></td>
+      <td><span class="tag {{ 'state-new' if run.state == 'done' else 'state-error' if run.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ run.state) }}</span></td>
+      <td class="hide-sm sub">{{ run.username }}</td><td class="sub">{{ run.result }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+
+<form class="card narrow" method="post" action="/systeme/plaene/{{ edit.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
+  <h2>{{ t('plan.delete') }}</h2>
+  <p class="muted">{{ t('plan.delete_text') }}</p>
+  <div class="actions left"><button class="btn danger">{{ t('plan.delete') }}</button></div>
+</form>
+{% endif %}
+{% endblock %}

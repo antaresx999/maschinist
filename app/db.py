@@ -297,10 +297,32 @@ CREATE TABLE host_state (
 );
 """
 
+V9 = """
+-- Update-Pläne: mehrere Server in fester Reihenfolge aktualisieren, auf Knopfdruck oder nach Zeitplan.
+-- systems: die Nummern der Systeme in der Reihenfolge des Plans (JSON); days: Wochentage 0 (Montag) bis 6, durch
+-- Komma getrennt; start_at: «HH:MM» in der Zeit dieses Rechners; window_min: Länge des Wartungsfensters;
+-- last_slot: der Beginn des Fensters, für das der Plan zuletzt ausgelöst wurde – damit er je Fenster nur einmal läuft.
+CREATE TABLE update_plans (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    mode       TEXT NOT NULL DEFAULT 'alles',
+    systems    TEXT NOT NULL DEFAULT '[]',
+    reboot     INTEGER NOT NULL DEFAULT 0,
+    keep_going INTEGER NOT NULL DEFAULT 0,
+    notify     TEXT NOT NULL DEFAULT 'fehler',
+    scheduled  INTEGER NOT NULL DEFAULT 0,
+    days       TEXT NOT NULL DEFAULT '',
+    start_at   TEXT NOT NULL DEFAULT '',
+    window_min INTEGER NOT NULL DEFAULT 120,
+    last_slot  TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8]
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9]
 
 
 def connect():

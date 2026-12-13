@@ -215,6 +215,30 @@ def send(kind, cfg, secret, title, body, severity="warning", event="open"):
         send_gotify(cfg, secret, title, body, 2 if event == "close" else 8 if severity == "critical" else 5)
 
 
+def announce(title, body, failed=False):
+    """Eine Meldung, die keine Störung ist – das Ergebnis eines Update-Plans –, sofort an die eingeschalteten Kanäle.
+    Ein Kanal «nur Kritisches» bekommt sie nur, wenn etwas gescheitert ist. Sie geht auch in der Ruhezeit hinaus:
+    Wer sie am Plan einschaltet, will sie haben. Ein gelungener Lauf kommt mit niedriger Dringlichkeit.
+    Gibt (gesendet, [Fehler]) zurück; wiederholt wird nichts."""
+    work, errors = [], []
+    with db.get() as conn:
+        for row in db.all_(conn, "SELECT id, kind, config, only_critical FROM notify_channels WHERE enabled=1 ORDER BY id"):
+            if row["only_critical"] and not failed:
+                continue
+            try:
+                work.append((row["kind"], json.loads(row["config"] or "{}"), _secret(conn, row["id"])))
+            except vault.VaultError as exc:
+                errors.append(str(exc))
+    sent = 0
+    for kind, cfg, secret in work:                  # gesendet wird ohne offene Verbindung zur Datenbank
+        try:
+            send(kind, cfg, secret, title, body, "critical" if failed else "warning", "open" if failed else "close")
+            sent += 1
+        except NotifyError as exc:
+            errors.append(str(exc))
+    return sent, errors
+
+
 def _local(value):
     try:
         return datetime.strptime(str(value)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone().strftime("%d.%m.%Y %H:%M")

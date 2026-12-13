@@ -17,6 +17,7 @@ from .routes_console import router as console_router
 from .routes_hosts import router as hosts_router
 from .routes_ipmi import router as ipmi_router
 from .routes_log import router as log_router
+from .routes_plans import router as plans_router
 from .routes_systems import router as systems_router
 from .routes_watch import router as watch_router
 from .security import hash_password
@@ -71,6 +72,7 @@ app.include_router(backup_router)
 app.include_router(console_router)
 app.include_router(ipmi_router)
 app.include_router(watch_router)
+app.include_router(plans_router)       # vor den Seiten der Systeme: /systeme/plaene ist keine Nummer eines Systems
 app.include_router(hosts_router)
 
 

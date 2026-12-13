@@ -82,12 +82,15 @@ jobs:
       - name: Abgewiesen, was nicht in der Liste steht
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
-          for bad in "einspielen rm" "einspielen voll alles" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id'; do
+          for bad in "einspielen rm" "einspielen voll alles" "stand 1x" "stand" "neustart jetzt" "_lauf 1 alles" "sh" 'lesen; id' \
+                     "sperren" "sperren -y" "sperren Nano" "sperren nano less" 'sperren nano;id' "entsperren ../nano" "aufraeumen"; do
             if ask "$bad"; then echo "angenommen: $bad"; exit 1; fi
           done
           # auch das Programm mit Root-Rechten prüft selbst
           if sudo /usr/local/sbin/maschinist-pflegen einspielen rm; then exit 1; fi
           if sudo /usr/local/sbin/maschinist-pflegen stand 1 2; then exit 1; fi
+          if sudo /usr/local/sbin/maschinist-pflegen sperren -y; then exit 1; fi
+          if sudo /usr/local/sbin/maschinist-pflegen sperren 'nano;id'; then exit 1; fi
           # der Benutzer darf mit sudo nichts anderes
           if sudo -u maschinist sudo -n /bin/true; then echo "sudo erlaubt mehr als das eine Programm"; exit 1; fi
       - name: Paketlisten neu laden
@@ -99,6 +102,18 @@ jobs:
           ask updates > updates.txt
           grep -qx 'manager=apt' updates.txt
           grep -qx '\[kept\]' updates.txt
+          grep -qx '\[held\]' updates.txt
+          grep -qx '\[unused\]' updates.txt
+          echo "nicht mehr gebraucht: $(sed -n '/^\[unused\]/,/^\[ende\]/p' updates.txt | grep -vc '^\[')"
+      - name: Paket sperren und Sperre aufheben
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          ask "sperren nano" | tee sperre.txt
+          grep -qx 'rueckgabe=0' sperre.txt
+          apt-mark showhold | grep -qx nano
+          ask updates | sed -n '/^\[held\]/,/^\[unused\]/p' | grep -qx nano
+          ask "entsperren nano" | grep -qx 'rueckgabe=0'
+          if apt-mark showhold | grep -qx nano; then echo "die Sperre besteht noch"; exit 1; fi
       - name: Updates einspielen (nur wenige Pakete, damit der Lauf kurz bleibt)
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -127,7 +142,8 @@ jobs:
           grep -qx 'neu=1' start.txt
           ask "einspielen alles" | grep -qx 'neu=0' || echo "(der Lauf war schon fertig)"
           # «neustart» wird hier nie aufgerufen: Er startete die Maschine des CI neu.
-          for i in $(seq 1 200); do
+          # Der Lauf räumt danach auf (autoremove, autoclean); auf der Maschine des CI kann das eine Weile dauern.
+          for i in $(seq 1 300); do
             ask "stand 0" > stand.txt
             if grep -qx 'laeuft=0' stand.txt; then break; fi
             sleep 3
@@ -139,8 +155,9 @@ jobs:
           ask "stand $(( total > 3000 ? total - 3000 : 0 ))" > ende.txt
           cat ende.txt
           grep -q '== Fertig, Rückgabe 0' ende.txt
+          grep -q '== Aufräumen: veraltete Paketdateien löschen (autoclean)' stand.txt ende.txt
           if [ -s zurueck.txt ]; then
-            if grep -q "Setting up $(cat zurueck.txt) " ende.txt; then
+            if grep -q "Setting up $(cat zurueck.txt) " stand.txt ende.txt; then
               echo "wirklich eingespielt: $(cat zurueck.txt)"
             else
               echo "::warning::Das zurückgesetzte Paket $(cat zurueck.txt) wurde nicht eingespielt"
@@ -152,6 +169,22 @@ jobs:
           grep -qx "bis=$total" rest.txt
           sudo ls -la /var/lib/maschinist-pflegen
           if sudo -u maschinist ls /var/lib/maschinist-pflegen; then echo "der Benutzer kann die Protokolle lesen"; exit 1; fi
+      - name: Nur aufräumen
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          ask "einspielen aufraeumen" | grep -qx 'neu=1'
+          for i in $(seq 1 200); do
+            ask "stand 0" > putzen.txt
+            if grep -qx 'laeuft=0' putzen.txt; then break; fi
+            sleep 3
+          done
+          cat putzen.txt
+          grep -qx 'rueckgabe=0' putzen.txt
+          grep -q '== Aufräumen: Pakete entfernen, die niemand mehr braucht (autoremove)' putzen.txt
+          if grep -q '== Paketlisten neu laden' putzen.txt; then echo "beim Aufräumen wurden Listen geladen"; exit 1; fi
+          # danach braucht niemand mehr etwas nicht
+          ask updates > danach.txt
+          test "$(sed -n '/^\[unused\]/,/^\[ende\]/p' danach.txt | grep -vc '^\[')" = 0
       - name: Maschinist liest diese Antworten
         env:
           MASCHINIST_DATA: ${{ runner.temp }}/daten
@@ -170,8 +203,12 @@ jobs:
           assert updates.parse_reply(open("start.txt", encoding="utf-8").read(), "einspielen")[0]["neu"] == "1"
           found = hosts.parse_updates(open("updates.txt", encoding="utf-8").read())
           assert found["manager"] == "apt" and found["lists"], found
+          after = hosts.parse_updates(open("danach.txt", encoding="utf-8").read())
+          assert after["unused"] == [] and isinstance(found["unused"], list) and isinstance(found["held"], list), after["unused"]
+          assert updates.parse_reply(open("sperre.txt", encoding="utf-8").read(), "sperren")[0] == {"rueckgabe": "0"}
+          assert "== Aufräumen" in updates.parse_reply(open("putzen.txt", encoding="utf-8", errors="replace").read(), "stand")[1]
           print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",
-                sum(1 for p in found["packages"] if p["kept"]), "zurück")
+                sum(1 for p in found["packages"] if p["kept"]), "zurück;", len(found["unused"]), "Pakete brauchte niemand mehr")
           PY
       - name: Protokoll des Laufs
         if: always()

@@ -273,3 +273,12 @@ ul.codes { list-style: none; padding: 0; margin: 1rem 0; display: grid; grid-tem
   h1 { font-size: 1.35rem; }
   .table td, .table th { padding: .5rem .55rem; }
 }
+.table .row-actions form { margin: 0; display: inline; }
+.hold-form { display: flex; gap: .6rem; align-items: flex-end; flex-wrap: wrap; margin-top: .6rem; }
+.hold-form label { margin: 0; flex: 0 1 320px; }
+.plan-days { display: flex; gap: .2rem 1rem; flex-wrap: wrap; margin: .2rem 0 .6rem; }
+.plan-days label.check { margin: 0; }
+.narrow-row { max-width: 520px; }
+fieldset.plain { border: 0; padding: 0; margin: .8rem 0 0; min-width: 0; }
+fieldset.plain > legend { font-weight: 600; font-size: .92rem; padding: 0; margin-bottom: .3rem; }
+fieldset.plain .hint { margin: .25rem 0 .7rem; }

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ t('plan.run_title', n=job.id) }} · {{ job.title }} · {{ site_name }}{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/systeme">{{ t('mod.systeme.name') }}</a> › <a href="/systeme/plaene">{{ t('plan.title') }}</a> ›</p>
+<div class="page-head">
+  <h1>{{ t('plan.run_title', n=job.id) }}: {{ job.title }}</h1>
+  <span class="tag {{ 'state-new' if job.state == 'done' else 'state-error' if job.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ job.state) }}</span>
+</div>
+{% if busy and not timer %}<p class="notice warn">{{ t('upd.no_timer') }}</p>{% endif %}
+{% if job.state == 'interrupted' %}<p class="notice warn">{{ t('plan.interrupted') }}</p>{% endif %}
+<div class="card">
+  <div class="kv">
+    <span>{{ t('job.by') }}</span><b>{{ job.username or t('audit.self') }}</b>
+    <span>{{ t('job.started') }}</span><b>{{ job.started_at|dt or '–' }}</b>
+    <span>{{ t('job.finished') }}</span><b>{{ job.finished_at|dt or '–' }}</b>
+    {% if job.result %}<span>{{ t('job.result') }}</span><b>{{ job.result }}</b>{% endif %}
+  </div>
+  {% if not busy and plan_id and can_write %}<div class="actions left"><a class="btn" href="/systeme/plaene/{{ plan_id }}">{{ t('plan.back') }}</a></div>{% endif %}
+</div>
+{% if steps %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('audit.system') }}</th><th>{{ t('upd.run_title', n='') }}</th><th>{{ t('job.result') }}</th></tr></thead>
+  <tbody>
+  {% for s in steps %}
+  <tr><td><b>{{ s.system_name or '–' }}</b></td>
+    <td><a href="/systeme/{{ s.system_id }}/lauf/{{ s.id }}">{{ t('upd.run_title', n=s.id) }}</a> <span class="tag {{ 'state-new' if s.state == 'done' else 'state-error' if s.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ s.state) }}</span></td>
+    <td class="sub">{{ s.result }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+<div class="card">
+  <h2>{{ t('job.log') }}</h2>
+  {% if job.log %}<pre class="log mono" id="ausgabe">{{ job.log }}</pre>{% else %}<p class="muted">{{ t('job.log_none') }}</p>{% endif %}
+  {% if busy %}<p class="hint">{{ t('plan.run_hint') }}</p>{% endif %}
+</div>
+{% endblock %}

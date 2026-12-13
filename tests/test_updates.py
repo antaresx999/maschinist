@@ -227,6 +227,85 @@ def test_vollstaendig_einspielen(admin, clean, remote, monkeypatch):
     assert state(sid)["can_update"] and not state(sid)["can_full"]
 
 
+def test_aufraeumen(admin, clean, remote, monkeypatch):
+    """Nach jedem gelungenen Lauf räumt der Server auf; «Aufräumen» tut nur das."""
+    monkeypatch.setenv("FAKE_SSH_UNUSED", "1")
+    sid = server(admin)
+    entry = state(sid)
+    assert entry["unused"] == ["libmuster2", "linux-image-muster-alt"] and entry["n_unused"] == 2 and entry["can_clean"]
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "2 Pakete braucht niemand mehr" in html and "Aufräumen (2)" in html and "Nach jedem gelungenen Einspielen räumt der Server auf" in html
+    r = admin.get("/systeme/{}/eingriff?art=aufraeumen".format(sid))
+    assert "Aufräumen: Server Linux" in r.text and "autoremove" in r.text and "Eingespielt wird nichts" in r.text
+    job_id = int(act(admin, sid, "aufraeumen", "Server Linux").headers["location"].rsplit("/", 1)[1])
+    assert tasks.run_job(job_id) == "done" and json.loads(remote.read_text())["mode"] == "aufraeumen"
+    assert "== Aufräumen: Pakete entfernen, die niemand mehr braucht (autoremove)" in job_of(job_id)["log"]
+    entry = state(sid)
+    assert entry["n_unused"] == 0 and entry["n_updates"] == 4               # aufgeräumt; eingespielt wurde nichts
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Aufräumen (" not in html and ">aufräumen<" in html
+    # auch ein gewöhnlicher Lauf räumt auf
+    remote.unlink()
+    assert hosts.poll(sid, force=True) is True and state(sid)["n_unused"] == 2
+    job_id = int(act(admin, sid, "alles", "Server Linux").headers["location"].rsplit("/", 1)[1])
+    assert tasks.run_job(job_id) == "done" and (state(sid)["n_unused"], state(sid)["n_updates"]) == (0, 0)
+
+    # die zweite Fassung von maschinist-pflegen räumt nicht auf und kennt den Auftrag nicht
+    remote.unlink()
+    monkeypatch.setenv("FAKE_SSH_PFLEGEN", "2")
+    assert hosts.poll(sid, force=True) is True
+    entry = state(sid)
+    assert entry["can_full"] and not entry["can_clean"] and entry["pflegen_old"] and entry["n_unused"] == 2
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Aufräumen (" not in html and "Gesperrte Pakete" not in html and "ältere Fassung von «maschinist-pflegen»" in html
+    assert admin.get("/systeme/{}/eingriff?art=aufraeumen".format(sid)).status_code == 404
+    assert act(admin, sid, "aufraeumen", "Server Linux").status_code == 400
+    r = admin.post("/systeme/{}/sperre".format(sid), data={"csrf": admin.csrf, "paket": "libmuster3", "an": "1"})
+    assert r.status_code == 400
+
+
+def test_pakete_sperren(admin, clean, remote, calls):      # noqa: F811
+    """Ein gesperrtes Paket spielt kein Lauf ein."""
+    sid = server(admin)
+
+    def hold(package, on=True):
+        return admin.post("/systeme/{}/sperre".format(sid), data={"csrf": admin.csrf, "paket": package, "an": "1" if on else "0"},
+                          follow_redirects=True)
+
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Gesperrte Pakete" in html and html.count(">Sperren<") == 5          # je ausstehendes Paket und im Formular
+    r = hold("muster-werkzeug")
+    assert "Das Paket muster-werkzeug ist gesperrt." in r.text and last_audit()[0] == ("host_hold", 1, "muster-werkzeug")
+    assert "192.0.2.21 sperren muster-werkzeug" in calls.read_text()
+    entry = state(sid)
+    assert entry["held"] == ["muster-werkzeug"] and (entry["n_updates"], entry["n_held"], entry["n_open"], entry["n_kept"]) == (4, 1, 3, 0)
+    assert [p["name"] for p in entry["packages"] if p["held"]] == ["muster-werkzeug"]
+    assert ">gesperrt<" in r.text and "Alle Updates einspielen (3)" in r.text and "1 der ausstehenden Updates sind gesperrt" in r.text
+    assert r.text.count(">Sperre aufheben<") == 2                                # in der Liste der Updates und bei den gesperrten
+    # auch ein Paket, für das gerade nichts aussteht
+    assert "gesperrt" in hold("anderes-paket").text and state(sid)["held"] == ["anderes-paket", "muster-werkzeug"]
+    assert state(sid)["n_held"] == 1
+    # ein Lauf lässt das gesperrte liegen
+    job_id = int(act(admin, sid, "alles", "Server Linux").headers["location"].rsplit("/", 1)[1])
+    assert tasks.run_job(job_id) == "done"
+    entry = state(sid)
+    assert [p["name"] for p in entry["packages"]] == ["muster-werkzeug"] and entry["n_open"] == 0
+    html = admin.get("/systeme/{}".format(sid)).text
+    assert "Alle Updates einspielen<" in html and "Vollständig einspielen" not in html
+    # Sperre aufheben
+    r = hold("muster-werkzeug", on=False)
+    assert "Die Sperre von muster-werkzeug ist aufgehoben." in r.text and last_audit()[0] == ("host_unhold", 1, "muster-werkzeug")
+    assert state(sid)["held"] == ["anderes-paket"] and state(sid)["n_held"] == 0
+    # was kein Name eines Pakets ist, geht gar nicht erst an den Server
+    before = calls.read_text()
+    for bad in ("", "Gross", "-y", "a b", "nano;id", "$(id)", "x" * 101):
+        assert "kein Name eines Pakets" in hold(bad).text or bad == "Gross"
+    assert calls.read_text().count(" sperren ") == before.count(" sperren ") + 1        # «Gross» wird klein geschrieben und gilt
+    assert "gross" in state(sid)["held"]
+    with pytest.raises(ValueError):
+        updates.hold(sid, "a b", True)
+
+
 def test_rechte(admin, clean, make_user, remote):
     sid = server(admin)
     job_id = int(act(admin, sid, "alles", "Server Linux").headers["location"].rsplit("/", 1)[1])
@@ -238,6 +317,7 @@ def test_rechte(admin, clean, make_user, remote):
         assert client.post("/systeme/{}/listen".format(sid), data={"csrf": client.csrf}).status_code == 403
         assert client.get("/systeme/{}/eingriff?art=alles".format(sid)).status_code == 403
         assert act(client, sid, "neustart", "Server Linux").status_code == 403
+        assert client.post("/systeme/{}/sperre".format(sid), data={"csrf": client.csrf, "paket": "libmuster3", "an": "1"}).status_code == 403
     assert nobody.get("/systeme/{}/lauf/{}".format(sid, job_id)).status_code == 403
     assert not remote.exists() and admin.post("/systeme/{}/listen".format(sid), data={"csrf": "falsch"}).status_code == 400
     writer = make_user("updateschreiberin", {"systeme": 2})
@@ -254,7 +334,8 @@ def test_skripte_ohne_freigabe():
     assert subprocess.run(["sh", "-n", str(root)]).returncode == 0
     env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
     # ohne Freigabe (hier liegt kein maschinist-pflegen) weist der Torwächter alles ab, was etwas ändert
-    for verb in ("listen", "einspielen alles", "einspielen sicherheit", "einspielen voll", "stand 0", "neustart"):
+    for verb in ("listen", "einspielen alles", "einspielen sicherheit", "einspielen voll", "einspielen aufraeumen", "stand 0", "neustart",
+                 "sperren nano", "entsperren libmuster3:arm64", "sperren g++-13"):
         out = subprocess.run(["sh", str(gate)], capture_output=True, text=True, env=dict(env, SSH_ORIGINAL_COMMAND=verb))
         assert out.returncode == ssh.LOCKED and out.stdout == "" and "nicht freigegeben" in out.stderr, verb
     out = subprocess.run(["sh", str(gate)], capture_output=True, text=True, env=dict(env, SSH_ORIGINAL_COMMAND="lesen"))
@@ -264,3 +345,4 @@ def test_skripte_ohne_freigabe():
         assert out.returncode == 77 and "nur als root" in out.stderr
     text = root.read_text(encoding="utf-8")
     assert "--force-confold" in text and "systemd-run" in text and "DEBIAN_FRONTEND=noninteractive" in text
+    assert "autoremove" in text and "autoclean" in text and "apt-mark hold" in text

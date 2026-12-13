@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7) und das Einspielen von Updates an einem Server (E8, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7) und das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -167,7 +167,21 @@ entfernt oder ersetzt werden müssen.
 - Einspielen und Neustart verlangen den eingetippten Namen des Systems und stehen im Protokoll.
 - Ein Update läuft auf dem Server als eigener Dienst und zu Ende, auch wenn die Verbindung abbricht. Die Ausgabe
   läuft im Browser mit. Eigene Konfigurationsdateien bleiben; unter Proxmox läuft `dist-upgrade`.
-- Neu gestartet wird nie von selbst.
+- Nach jedem gelungenen Einspielen räumt der Server auf: Pakete, die niemand mehr braucht (etwa alte Kernel), und
+  veraltete Paketdateien fallen weg (`autoremove`, `autoclean`). «Aufräumen» gibt es auch als eigenen Lauf.
+- Einzelne Pakete lassen sich je Server sperren (`apt-mark hold`); ein gesperrtes spielt kein Lauf ein.
+- Neu gestartet wird nie von selbst – ausser in einem Update-Plan, der es ausdrücklich erlaubt.
+
+### Update-Pläne
+
+Ein Plan aktualisiert mehrere Server nacheinander, in fester Reihenfolge – auf Knopfdruck oder nach Zeitplan
+(Wochentage, Uhrzeit, Wartungsfenster). Je Server läuft dasselbe wie von Hand, mit eigener Ausgabe.
+
+- Scheitert ein Server, hält der Plan an; wahlweise macht er mit dem nächsten weiter.
+- Nach dem Ende des Wartungsfensters beginnt er keinen weiteren Server.
+- Erlaubt der Plan den Neustart und verlangt ihn der Server, startet der Plan ihn neu und wartet, bis er wieder
+  antwortet, bevor der nächste drankommt.
+- Das Ergebnis geht auf Wunsch an die Kanäle für Meldungen: nie, nur bei einem Fehler oder immer.
 
 ## Störungen und Meldungen
 

@@ -36,6 +36,7 @@ def script_version(name="maschinist-lesen.sh"):
 SCRIPT_VERSION = script_version()
 PFLEGEN_VERSION = script_version("maschinist-pflegen.sh")
 FULL_SINCE = 2                  # ab dieser Fassung kennt maschinist-pflegen den vollständigen Lauf
+CLEAN_SINCE = 3                 # ab dieser räumt es nach jedem Lauf auf und kann Pakete sperren
 
 
 # --------------------------------------------------------------------------- #
@@ -122,13 +123,18 @@ def parse_updates(text):
     found = _sections(text, "updates")
     head = _pairs(found.get("updates", []))
     kept = {line.strip() for line in found.get("kept", [])}      # was apt zurückhielte, weil dafür anderes weichen müsste
+    held = sorted({line.strip() for line in found.get("held", []) if line.strip()})        # vom Administrator gesperrt
+    unused = sorted({line.strip() for line in found.get("unused", []) if line.strip()})    # braucht niemand mehr
     packages = []
     for line in found.get("packages", []):
         match = PACKAGE.fullmatch(line.strip())
         if match:
             packages.append({"name": match.group(1), "suite": match.group(2), "version": match.group(3), "from": match.group(5) or "",
-                             "security": "security" in match.group(2).lower(), "kept": match.group(1) in kept})
-    return {"manager": head.get("manager", ""), "lists": _number(head.get("lists"), int), "packages": packages}
+                             "security": "security" in match.group(2).lower(), "held": match.group(1) in held,
+                             # ein gesperrtes Paket nennt apt auch «zurückgehalten» – hier zählt nur, was der Server selbst zurückhält
+                             "kept": match.group(1) in kept and match.group(1) not in held})
+    return {"manager": head.get("manager", ""), "lists": _number(head.get("lists"), int), "packages": packages,
+            "held": held, "unused": unused}
 
 
 def split_disks(disks):
@@ -267,14 +273,19 @@ def _shape(row):
     row["data"], row["read"] = data, bool(data)
     row["packages"] = updates.get("packages", [])
     row["manager"], row["lists"] = updates.get("manager", ""), updates.get("lists")
-    row["n_updates"], row["n_security"] = len(row["packages"]), sum(1 for p in row["packages"] if p["security"])
+    row["held"], row["unused"] = updates.get("held", []), updates.get("unused", [])
+    row["n_updates"] = len(row["packages"])
+    row["n_held"] = sum(1 for p in row["packages"] if p.get("held"))         # gesperrt: Diese spielt kein Lauf ein
+    row["n_open"] = row["n_updates"] - row["n_held"]
+    row["n_security"] = sum(1 for p in row["packages"] if p["security"] and not p.get("held"))
     row["n_kept"] = sum(1 for p in row["packages"] if p.get("kept"))
+    row["n_unused"] = len(row["unused"])
     row["paused"] = (row.get("cause") or "") in AUTH_CAUSES
     # auf dem Server liegt eine ältere Fassung des Programms, als Maschinist mitbringt (Lesungen von früher kennen keine)
     row["script_old"] = bool(data) and data.get("script", 1) < SCRIPT_VERSION
     # der Server hat das Einspielen freigegeben (sagt die letzte Lesung) und nennt einen Paketverwalter, den Maschinist kennt
     pflegen = int(data.get("os", {}).get("pflegen") or 0) if data else 0
-    row["can_update"], row["can_full"] = pflegen >= 1, pflegen >= FULL_SINCE
+    row["can_update"], row["can_full"], row["can_clean"] = pflegen >= 1, pflegen >= FULL_SINCE, pflegen >= CLEAN_SINCE
     row["pflegen_old"] = 1 <= pflegen < PFLEGEN_VERSION
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > max(config.SSH_SECONDS, 60) * STALE
     row["reasons"] = []

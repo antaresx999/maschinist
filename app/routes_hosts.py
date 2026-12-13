@@ -132,13 +132,47 @@ def lists(request: Request, system_id: int, csrf: str = Form("")):
     return _back(system_id)
 
 
-ACTIONS = ("alles", "sicherheit", "voll", "neustart")
+ACTIONS = ("alles", "sicherheit", "voll", "aufraeumen", "neustart")
+
+
+def _offered(entry, art):
+    """Kennt der Server diesen Eingriff? Den vollständigen Lauf und das Aufräumen kennen erst neuere Fassungen seines Programms."""
+    return (art in ACTIONS and entry["can_update"] and (art != "voll" or entry["can_full"])
+            and (art != "aufraeumen" or entry["can_clean"]))
+
+
+@router.post("/{system_id}/sperre")
+def hold(request: Request, system_id: int, paket: str = Form(""), an: str = Form(""), csrf: str = Form("")):
+    """Ein Paket sperren – kein Lauf spielt es dann ein – oder die Sperre aufheben."""
+    require_csrf(request, csrf)
+    user, entry = _writer(request, system_id)
+    package, on = paket.strip().lower(), an == "1"
+    if not entry["can_clean"]:
+        raise HTTPException(400, "error.400")
+    if not ssh.PACKAGE.fullmatch(package):
+        flash(request, "upd.hold_bad", "error")
+        return _back(system_id)
+    try:
+        ok, output = updates.hold(system_id, package, on)
+        detail = "" if ok else (output.strip().splitlines() or ["–"])[-1][:300]
+    except updates.NotPossible:
+        raise HTTPException(404, "error.404")
+    except ssh.SshError as exc:
+        ok, detail = False, _why(request, exc)
+    with db.get() as conn:
+        audit.record(conn, "host_hold" if on else "host_unhold", who=user, system={"id": entry["id"], "name": entry["name"]}, ok=ok,
+                     detail="{}{}".format(package, ": " + detail if detail else ""), ip=client_ip(request))
+    if ok:
+        flash(request, "upd.hold_on" if on else "upd.hold_off", package=package)
+    else:
+        flash(request, "upd.failed", "error", reason=detail or "–")
+    return _back(system_id)
 
 
 @router.get("/{system_id}/eingriff")
 def action_form(request: Request, system_id: int, art: str = "", error: str = None, status: int = 200):
     user, entry = _writer(request, system_id)
-    if art not in ACTIONS or not entry["can_update"] or (art == "voll" and not entry["can_full"]):
+    if not _offered(entry, art):
         raise HTTPException(404, "error.404")
     return render(request, "systeme_action.html", {"entry": entry, "action": art, "error": error}, status=status)
 
@@ -148,7 +182,7 @@ def action_do(request: Request, system_id: int, art: str = Form(""), name: str =
     """Updates einspielen oder neu starten – beides verlangt den eingetippten Namen des Systems."""
     require_csrf(request, csrf)
     user, entry = _writer(request, system_id)
-    if art not in ACTIONS or not entry["can_update"] or (art == "voll" and not entry["can_full"]):
+    if not _offered(entry, art):
         raise HTTPException(400, "error.400")
     if " ".join(name.split()).casefold() != entry["name"].casefold():
         return action_form(request, system_id, art, error="ipmi.act_name_wrong", status=400)        # nichts gesendet

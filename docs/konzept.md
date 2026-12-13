@@ -61,6 +61,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 13 | Auf den Servern meldet sich Maschinist als **eigener Benutzer mit fester Befehlsliste** an, nicht als Root (Antwort auf Frage 6). Durchgesetzt wird das auf dem Server: Der Schlüssel von Maschinist ist in `authorized_keys` an ein einziges Programm gebunden (`maschinist-lesen`), das nur die Aufträge annimmt, die in ihm stehen. Für Updates (E8) und Konfigurationsdateien (E11) kommen einzelne Freigaben dazu. Damit entfällt das freie **SSH-Terminal**: Ein Benutzer, der nur ein Programm starten darf, hat keine Shell. Eine Shell gibt es über die Textkonsole (E5) | 2026-12-13 |
 | 14 | SSH läuft über das Programm `ssh` (OpenSSH), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool (Entscheid 7): Jeder Aufruf lässt sich auf der Befehlszeile nachstellen, und der Installer bringt das Programm schon mit. Der private Schlüssel liegt verschlüsselt in der Datenbank und steht nur für die Dauer eines Aufrufs als Datei da | 2026-12-13 |
 | 15 | Was Maschinist an einem Server **ändern** darf, gibt der Server eigens frei: ein zweites Programm, `maschinist-pflegen`, das als root läuft und nur seine Aufträge kennt (Paketlisten laden, Updates einspielen, Stand eines Laufs, Neustart). Aufgerufen wird es über eine sudo-Regel, die dem Benutzer von Maschinist genau dieses eine Programm erlaubt; `maschinist-lesen` bleibt der einzige Eingang über SSH und reicht nur weiter, was in seiner Liste steht. Ohne die Freigabe kann Maschinist auf dem Server nur lesen. Ein Update läuft auf dem Server als eigener Dienst von systemd und zu Ende, auch wenn die Verbindung abbricht | 2026-12-13 |
+| 16 | Nach jedem gelungenen Einspielen **räumt der Server auf** (`apt-get autoremove` und `autoclean`) – so hat es der Nutzer entschieden (2026-12-13), nachdem auf einem Raspberry Pi alte Kernel liegen blieben. «Alle Updates einspielen» entfernt damit weiterhin kein Paket, das noch gebraucht wird, wohl aber, was als Abhängigkeit kam und niemand mehr braucht. Daneben gibt es «Aufräumen» als eigenen Lauf |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -337,9 +338,28 @@ Sicherheitsupdates einspielen, neu starten.
   angeboten wird, wenn es etwas Zurückgehaltenes gibt – mit dem Hinweis, dass apt dabei Pakete entfernen darf.
 - *Fassungen:* Beide Programme nennen ihre Fassung; liegt auf einem Server eine ältere, zeigt Maschinist einen
   Hinweis und, was damit noch nicht geht.
+- *Aufräumen:* Nach jedem gelungenen Einspielen entfernt der Lauf Pakete, die als Abhängigkeit kamen und die niemand
+  mehr braucht (`autoremove`, etwa alte Kernel), und löscht veraltete Paketdateien (`autoclean`) – Entscheid 16. Was
+  wegfiele, rechnet der Server beim Lesen durch; Maschinist zeigt die Zahl und bietet «Aufräumen» als eigenen Lauf an.
+- *Pakete sperren:* Ein Paket lässt sich je Server sperren (`apt-mark hold`) und wieder freigeben. Ein gesperrtes
+  Paket spielt kein Lauf ein, auch der vollständige nicht; in der Liste der Updates ist es gekennzeichnet und zählt
+  bei den Knöpfen nicht mit. «Gesperrt» ist etwas anderes als «zurückgehalten»: Das erste will der Administrator,
+  das zweite tut apt von sich aus.
+- *Update-Pläne:* Ein Plan nennt Server in einer festen Reihenfolge und was eingespielt wird (alle, nur Sicherheit,
+  vollständig). Er läuft auf Knopfdruck – mit eingetipptem Namen – oder nach Zeitplan: Wochentage, eine Uhrzeit (die
+  des Rechners, auf dem Maschinist läuft) und ein Wartungsfenster. Je Server läuft derselbe Auftrag wie von Hand, mit
+  eigener Ausgabe. Scheitert ein Server, hält der Plan an (oder macht weiter, wenn er so eingestellt ist). Nach dem
+  Ende des Fensters beginnt er keinen weiteren Server; ein laufendes Update läuft zu Ende. Ein Plan läuft nie zweimal
+  zugleich und je Fenster einmal; wird er mitten in seinem Fenster gespeichert, beginnt er erst beim nächsten.
+- *Neustart im Plan:* nur, wenn der Plan es erlaubt und der Server es nach dem Update verlangt. Der Plan wartet dann
+  bis zu einer Viertelstunde, bis der Server wieder antwortet, bevor der nächste drankommt; solange gilt der Server
+  als in Wartung (20 Minuten), damit keine Störungsmeldungen hinausgehen.
+- *Ergebnis melden:* je Plan nie, nur bei einem Fehler oder immer – über die eingerichteten Kanäle, auch in der
+  Ruhezeit; ein gelungener Lauf mit niedriger Dringlichkeit. Diese Meldung wird nicht wiederholt, wenn sie scheitert.
 - *Ausgabe:* Maschinist fragt alle drei Sekunden nach; die Ausgabe von apt läuft im Browser mit und bleibt im Auftrag
   stehen. Bleibt der Server stumm (etwa weil er SSH erneuert), wartet Maschinist bis zu einer Viertelstunde.
-- *Neustart:* nie von selbst, nur auf Knopfdruck; der Server lehnt ihn ab, solange ein Lauf im Gang ist.
+- *Neustart:* nie von selbst, nur auf Knopfdruck – oder in einem Plan, der es ausdrücklich erlaubt; der Server lehnt
+  ihn ab, solange ein Lauf im Gang ist.
 
 Nicht gebaut (Teil 2): mehrere Server oder eine Gruppe in festgelegter Reihenfolge, Zeitplan und Wartungsfenster,
 Pakete zurückhalten, andere Paketverwalter als `apt`.
@@ -453,7 +473,7 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E5 | Textkonsole im Browser (Serial over LAN), Anleitung je Server, Absprung zur Weboberfläche des BMC | gebaut (0.8.0). Geprüft gegen die Konsole des nachgestellten ipmitool und an drei echten Servern (Baureihen X12 und X13): Verbindung über den BMC und Anmeldung am Betriebssystem. Rest siehe Frage 17 |
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
-| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Teil 1 gebaut (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux (dabei fiel auf, dass die Freigabe nie erkannt wurde – behoben). An einem echten Raspberry Pi geprüft: Listen laden, einspielen, neu starten. Rest siehe Frage 20. Offen: Teil 2 (Gruppen, Reihenfolge, Zeitplan, Pakete zurückhalten) |
+| E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft ist Teil 1; Teil 2 an keinem echten Server. Rest siehe Frage 20 |
 | E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | offen |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | offen |
 | E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | offen |
@@ -505,4 +525,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 17 | Textkonsole an echten Geräten, Rest: Verbindung und Anmeldung am Betriebssystem gehen an drei Servern. Ungeprüft ist, ob Start und BIOS in der Konsole erscheinen, und die Knöpfe für Del, F2, F11 und F12: Sie senden die Schreibweise für die Terminalart VT-UTF8; ein BIOS mit anderer Einstellung versteht sie nicht | E5 |
 | 18 | ~~Grafische Konsole an echten Geräten: Genügt Stufe 1?~~ Beantwortet (Entscheid 12): Die Konsole öffnet sich in einem neuen Fenster und lässt sich bedienen; es bleibt bei Stufe 1. Bekannt: In einem Browser, der nicht Chrome oder Edge ist, zeigt die Seite des Herstellers beim Öffnen jedes Mal einen Hinweis zur Videoaufzeichnung, der mit einem Klick geschlossen ist. Ungeprüft: die Baureihe X13 und wie lange der Schlüssel gilt | E6 |
 | 19 | Linux lesen an echten Servern, Rest: Drei Proxmox-Server (Debian 13) sind mit den gezeigten Befehlen eingerichtet und werden gelesen, samt der Belegung ihrer ZFS-Pools; das Skript lief auch im CI unter Ubuntu und von Hand unter Debian 13 auf ARM. Ungeprüft: Server mit eigener Einschränkung der SSH-Benutzer (`AllowUsers`), andere Distributionen, ein Server mit ausstehenden Sicherheitsupdates. Die Zahl der Updates stammt aus den Paketlisten, die der Server schon hat; neu geladen werden sie erst mit E8 | E7 |
-| 20 | Updates an echten Servern, Rest: An einem Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, ein Lauf mit 37 eingespielten Paketen samt neuem Kernel und der Neustart gelaufen; im CI läuft der Ablauf an Ubuntu. Ungeprüft: der vollständige Lauf, Proxmox (`dist-upgrade`), ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen | E8 |
+| 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Ungeprüft an echten Servern: alles aus Teil 2 (Aufräumen, Sperren, Pläne mit Zeitplan und Neustart), Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |

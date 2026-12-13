@@ -15,7 +15,7 @@ from pathlib import Path
 from . import config, db, hosts, i18n, ssh, systems, tasks
 
 KIND = "linux_update"
-MODES = ("alles", "sicherheit", "voll")     # «voll»: auch was apt sonst zurückhält (dist-upgrade)
+MODES = ("alles", "sicherheit", "voll", "aufraeumen")   # «voll»: auch was apt sonst zurückhält (dist-upgrade); «aufraeumen»: nur das
 POLL = 3                    # Sekunden zwischen zwei Nachfragen nach dem Stand
 PATIENCE = 900              # so lange darf der Server beim Nachfragen stumm bleiben (er erneuert vielleicht gerade SSH)
 LONGEST = 4 * 3600          # länger verfolgt Maschinist einen Lauf nicht
@@ -73,6 +73,16 @@ def reboot(system_id):
     if head.get("neustart") != "geplant":
         raise ssh.SshError("Der Server hat den Neustart nicht bestätigt.", "script")
     return True
+
+
+def hold(system_id, package, on):
+    """Sperrt ein Paket (``apt-mark hold``) oder hebt die Sperre auf und liest danach die Updates neu.
+    Gibt (gelungen, Ausgabe von apt-mark) zurück."""
+    if not ssh.PACKAGE.fullmatch(package or ""):
+        raise ValueError(package)
+    head, output = call(system_id, "sperren" if on else "entsperren", package, timeout=60)
+    hosts.poll(system_id, force=True)
+    return head.get("rueckgabe") == "0", output
 
 
 def pending(conn, system_id):

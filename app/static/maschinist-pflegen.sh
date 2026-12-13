@@ -6,8 +6,11 @@
 #     maschinist ALL=(root) NOPASSWD: /usr/local/sbin/maschinist-pflegen
 # Es nimmt nur die Aufträge an, die hier stehen, und prüft jede Angabe selbst noch einmal:
 #   listen                         Paketlisten neu laden (apt-get update)
-#   einspielen alles|sicherheit|voll   Updates einspielen – als eigener Dienst von systemd, der zu Ende läuft, auch
-#                                  wenn die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
+#   einspielen alles|sicherheit|voll|aufraeumen
+#                                  Updates einspielen und aufräumen – als eigener Dienst von systemd, der zu Ende
+#                                  läuft, auch wenn die Verbindung abbricht oder der SSH-Dienst selbst erneuert wird
+#   sperren <Paket>                ein Paket von Updates ausnehmen (apt-mark hold)
+#   entsperren <Paket>             es wieder zulassen (apt-mark unhold)
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
 #   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
 #
@@ -15,11 +18,14 @@
 # «alles» entfernt keine Pakete (upgrade mit neuen Paketen) – ausser unter Proxmox, das «dist-upgrade» verlangt.
 # «voll» ist überall «dist-upgrade»: Es spielt auch ein, was apt sonst zurückhält, weil dafür andere Pakete entfernt
 # oder ersetzt werden müssen. «sicherheit» spielt nur ein, was aus einer Quelle für Sicherheitsupdates stammt.
+# Nach jedem gelungenen Einspielen räumt der Lauf auf: «autoremove» entfernt Pakete, die als Abhängigkeit kamen und
+# die niemand mehr braucht (etwa alte Kernel), «autoclean» löscht heruntergeladene Paketdateien, die es so nicht
+# mehr gibt. «aufraeumen» tut nur das.
 # Stand und Ausgabe der Läufe liegen unter /var/lib/maschinist-pflegen; die zehn jüngsten bleiben.
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=2
+VERSION=3
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -45,13 +51,16 @@ arg=${2:-}
 case "$#:$verb" in
     1:listen|1:neustart) ;;
     2:einspielen)
-        case "$arg" in alles|sicherheit|voll) ;; *) deny ;; esac ;;
+        case "$arg" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
+    2:sperren|2:entsperren)
+        case "$arg" in ''|[!a-z0-9]*|*[!a-z0-9+.:-]*) deny ;; esac
+        [ "${#arg}" -le 100 ] || deny ;;
     2:stand)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny ;;
     3:_lauf)        # so ruft sich das Programm selbst auf, als Dienst von systemd
         case "$2" in ''|*[!0-9-]*) deny ;; esac
-        case "$3" in alles|sicherheit|voll) ;; *) deny ;; esac ;;
+        case "$3" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
     *) deny ;;
 esac
 
@@ -67,6 +76,15 @@ running() {
 
 if [ "$verb" = listen ]; then
     out=$(apt-get update 2>&1)
+    echo "rueckgabe=$?"
+    echo "[ausgabe]"
+    printf '%s\n' "$out"
+    echo "[ende]"
+    exit 0
+fi
+
+if [ "$verb" = sperren ] || [ "$verb" = entsperren ]; then
+    if [ "$verb" = sperren ]; then out=$(apt-mark hold "$arg" 2>&1); else out=$(apt-mark unhold "$arg" 2>&1); fi
     echo "rueckgabe=$?"
     echo "[ausgabe]"
     printf '%s\n' "$out"
@@ -107,10 +125,13 @@ if [ "$verb" = _lauf ]; then
     export DEBIAN_FRONTEND APT_LISTCHANGES_FRONTEND NEEDRESTART_MODE
     # ohne Rückfragen; eigene Konfigurationsdateien bleiben; ist die Paketverwaltung gerade belegt, bis zu zehn Minuten warten
     opts="-y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
-    echo "== Paketlisten neu laden"
-    apt-get update
-    rc=$?
-    if [ "$rc" -eq 0 ]; then
+    rc=0
+    if [ "$mode" != aufraeumen ]; then
+        echo "== Paketlisten neu laden"
+        apt-get update
+        rc=$?
+    fi
+    if [ "$rc" -eq 0 ] && [ "$mode" != aufraeumen ]; then
         if [ "$mode" = sicherheit ]; then
             echo "== Sicherheitsupdates einspielen"
             pkgs=$(apt list --upgradable 2>/dev/null | awk -F/ 'NR > 1 { split($2, part, " "); if (part[1] ~ /security/) print $1 }')
@@ -137,6 +158,17 @@ if [ "$verb" = _lauf ]; then
             apt-get $opts upgrade --with-new-pkgs
             rc=$?
         fi
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "== Aufräumen: Pakete entfernen, die niemand mehr braucht (autoremove)"
+        # shellcheck disable=SC2086
+        apt-get $opts autoremove
+        rc=$?
+        echo "== Aufräumen: veraltete Paketdateien löschen (autoclean)"
+        # shellcheck disable=SC2086
+        apt-get $opts autoclean
+        clean=$?
+        [ "$rc" -ne 0 ] || rc=$clean
     fi
     if [ -e /run/reboot-required ] || [ -e /var/run/reboot-required ]; then echo "== Ein Neustart ist nötig."; fi
     echo "== Fertig, Rückgabe $rc"
