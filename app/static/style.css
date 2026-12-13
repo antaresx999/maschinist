@@ -213,18 +213,24 @@ input.narrow-num { width: 5.5rem; margin: 0; }
 .table td select { margin: 0; width: auto; }
 .table th .sub { font-weight: 400; text-transform: none; letter-spacing: 0; }
 
-/* Textkonsole */
+/* Textkonsole: ein eigenes Fenster, das nur die Konsole und ihre Befehle zeigt */
 .head-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
-.console-card { max-width: none; }
-.console-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-bottom: .7rem; }
-.console-bar label.inline { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .85rem; }
-.console-bar select { width: auto; margin: 0; }
-.console-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-.console-screen { background: #000; border-radius: 8px; padding: 8px; overflow-x: auto; }
+body.console-window { height: 100vh; min-height: 0; background: #000; overflow: hidden; }
+.console-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; padding: .4rem .7rem; background: var(--card); border-bottom: 1px solid var(--line); flex: none; }
+.console-bar form { margin: 0; }
+.console-bar label.inline { display: flex; align-items: center; gap: .45rem; margin: 0; font-size: .85rem; font-weight: 400; }
+.console-bar select { width: auto; margin: 0; padding-top: .2rem; padding-bottom: .2rem; }
+.console-name { display: flex; align-items: center; gap: .45rem; }
+.console-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.console-note { flex: 1; min-width: 0; }
+.console-help { margin-left: auto; border-radius: 999px; min-width: 1.9rem; text-align: center; }
+.console-notice { margin: 0; padding: .5rem .8rem; background: color-mix(in srgb, var(--warn) 18%, var(--card)); color: var(--text); font-size: .88rem; flex: none; }
+.console-screen { background: #000; padding: 6px 8px; overflow: auto; flex: 1; min-height: 0; }
 .console-screen > .xterm { width: max-content; }
-details.card > summary { cursor: pointer; }
-details.card > summary h2 { display: inline; }
-details.card h3 { font-size: .95rem; margin: 1.1rem 0 .3rem; }
+.console-empty { display: flex; align-items: center; justify-content: center; text-align: center; color: #c9ced8; }
+.console-empty h1 { font-size: 1.15rem; margin: 0 0 .4rem; color: #fff; }
+.console-empty p { margin: 0; max-width: 34rem; }
+.card h3 { font-size: .95rem; margin: 1.1rem 0 .3rem; }
 
 /* Zweiter Faktor */
 ol.steps { padding-left: 1.3rem; }

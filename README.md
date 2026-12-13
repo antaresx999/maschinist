@@ -117,10 +117,10 @@ Start und das BIOS.
   getippt wird, nicht.
 - Die Sitzung läuft in Maschinist weiter, wenn man die Seite schliesst; nach zehn Minuten ohne Zuschauer wird sie
   getrennt.
-- Die Konsole öffnet sich in einem neuen Fenster und füllt es; feste Grössen (etwa 80 × 24 für das BIOS) lassen sich
+- Die Konsole öffnet sich in einem neuen Fenster, das nur sie und ihre Befehle zeigt, und füllt es; feste Grössen (etwa 80 × 24 für das BIOS) lassen sich
   wählen. «Grösse an die Shell senden» teilt Linux die Grösse mit, damit auch vi oder top das ganze Fenster nutzen.
 - Zu sehen ist nur, was der Server auf seine serielle Schnittstelle ausgibt. Was dafür im BIOS und in Linux
-  einzustellen ist, steht als Anleitung auf der Seite.
+  einzustellen ist, steht in der Anleitung (das Fragezeichen im Fenster der Konsole).
 
 Im Browser zeichnet [xterm.js](https://xtermjs.org) das Terminal (MIT-Lizenz, mitgeliefert unter
 `app/static/xterm/`). Daneben führt «Weboberfläche des BMC» in die Oberfläche des Herstellers.

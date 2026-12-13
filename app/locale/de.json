@@ -691,5 +691,7 @@
   "con.size_auto": "passend zum Fenster",
   "con.size_send": "Grösse an die Shell senden",
   "con.size_send_hint": "Tippt «stty rows … cols …» und Enter in die Konsole. Nur an einer Shell des Servers drücken.",
-  "con.guide_size": "Die Konsole füllt ab Werk das Fenster; feste Grössen (etwa 80 × 24 für das BIOS) lassen sich wählen. Eine serielle Konsole erfährt die Grösse des Fensters aber nicht von selbst: Linux rechnet mit 80 × 24, bis man es ihm sagt. «Grösse an die Shell senden» tippt dafür den Befehl «stty rows … cols …» ein – danach nutzen auch Programme wie vi oder top das ganze Fenster. Der Knopf tippt in das, was gerade läuft: nur an einer Shell drücken."
+  "con.guide_size": "Die Konsole füllt ab Werk das Fenster; feste Grössen (etwa 80 × 24 für das BIOS) lassen sich wählen. Eine serielle Konsole erfährt die Grösse des Fensters aber nicht von selbst: Linux rechnet mit 80 × 24, bis man es ihm sagt. «Grösse an die Shell senden» tippt dafür den Befehl «stty rows … cols …» ein – danach nutzen auch Programme wie vi oder top das ganze Fenster. Der Knopf tippt in das, was gerade läuft: nur an einer Shell drücken.",
+  "con.guide_shared_title": "Gemeinsame Konsole",
+  "con.force_note": "Meldet der BMC «SOL payload already active on another session», ist seine Konsole noch von anderswo belegt – etwa von seiner Weboberfläche. Dann erscheint im Fenster der Konsole der Knopf «Fremde Sitzung trennen und verbinden»."
 }

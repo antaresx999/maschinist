@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ t('con.guide') }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/ipmi">{{ t('mod.ipmi.name') }}</a> › <a href="/ipmi/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('con.guide') }}</h1>
+    <p class="muted">{{ entry.name }} · BMC {{ entry.bmc_address }} · {{ t('con.via_ipmi') }}</p>
+  </div>
+  <a class="btn" href="/ipmi/{{ entry.id }}/konsole" target="_blank" rel="noopener">{{ t('con.title') }}</a>
+</div>
+<div class="card">
+  <p class="muted">{{ t('con.guide_intro') }}</p>
+  {% if info %}<p class="notice">{{ t('con.guide_bmc', state=t('con.sol_on') if info.enabled else t('con.sol_off'), rate=info.rate or '?', privilege=info.privilege or '?') }}</p>{% endif %}
+  <h3>{{ t('con.guide_bios_title') }}</h3>
+  <p>{{ t('con.guide_bios') }}</p>
+  <h3>{{ t('con.guide_linux_title') }}</h3>
+  <p>{{ t('con.guide_linux') }}</p>
+  <pre class="log">GRUB_CMDLINE_LINUX="console=tty0 console=ttyS1,115200n8"
+GRUB_TERMINAL="console serial"
+GRUB_SERIAL_COMMAND="serial --unit=1 --speed=115200"</pre>
+  <p class="hint">{{ t('con.guide_linux_after') }}</p>
+  <h3>{{ t('con.size') }}</h3>
+  <p>{{ t('con.guide_size') }}</p>
+  <h3>{{ t('con.guide_keys_title') }}</h3>
+  <p>{{ t('con.guide_keys') }}</p>
+  <h3>{{ t('con.guide_shared_title') }}</h3>
+  <p>{{ t('con.shared', minutes=idle_minutes) }} {{ t('con.force_note') }}</p>
+</div>
+{% endblock %}

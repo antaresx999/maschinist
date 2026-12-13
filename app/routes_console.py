@@ -57,6 +57,15 @@ def page(request: Request, system_id: int):
     return response
 
 
+@router.get("/{system_id}/konsole/anleitung")
+def guide(request: Request, system_id: int):
+    """Was am Server einzustellen ist, damit die Konsole etwas zeigt – eine gewöhnliche Seite von Maschinist. Das
+    Fenster der Konsole selbst zeigt nur die Konsole."""
+    user, entry = _writer(request, system_id)
+    return render(request, "ipmi_konsole_anleitung.html", {"entry": entry, "info": console.info(system_id),
+                                                           "idle_minutes": console.IDLE // 60})
+
+
 @router.post("/{system_id}/konsole")
 def change(request: Request, system_id: int, csrf: str = Form(""), action: str = Form("")):
     require_csrf(request, csrf)

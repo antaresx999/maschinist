@@ -691,5 +691,7 @@
   "con.size_auto": "adatta alla finestra",
   "con.size_send": "Invia la dimensione alla shell",
   "con.size_send_hint": "Digita «stty rows … cols …» e Invio nella console. Da premere solo in una shell del server.",
-  "con.guide_size": "La console riempie di norma la finestra; si possono scegliere dimensioni fisse (per esempio 80 × 24 per il BIOS). Una console seriale però non conosce da sé la dimensione della finestra: Linux presume 80 × 24 finché non glielo si dice. «Invia la dimensione alla shell» digita il comando «stty rows … cols …» – dopo, anche programmi come vi o top usano tutta la finestra. Il pulsante digita in ciò che è in esecuzione: premere solo in una shell."
+  "con.guide_size": "La console riempie di norma la finestra; si possono scegliere dimensioni fisse (per esempio 80 × 24 per il BIOS). Una console seriale però non conosce da sé la dimensione della finestra: Linux presume 80 × 24 finché non glielo si dice. «Invia la dimensione alla shell» digita il comando «stty rows … cols …» – dopo, anche programmi come vi o top usano tutta la finestra. Il pulsante digita in ciò che è in esecuzione: premere solo in una shell.",
+  "con.guide_shared_title": "Console condivisa",
+  "con.force_note": "Se il BMC segnala «SOL payload already active on another session», la sua console è ancora occupata altrove – per esempio dalla sua interfaccia web. Allora nella finestra della console compare il pulsante «Scollega l'altra sessione e collega»."
 }

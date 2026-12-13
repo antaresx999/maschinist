@@ -70,7 +70,13 @@ def events(body):
 def test_oeffnen_tippen_trennen(admin, clean, remembered):      # noqa: F811
     sid = server(admin, "Server Konsole")
     r = admin.get(here(sid))
-    assert "Die Konsole ist nicht verbunden" in r.text and "Anleitung" in r.text and 'href="https://192.0.2.7/"' in r.text
+    assert "Die Konsole ist nicht verbunden" in r.text and "<title>Server Konsole · Textkonsole</title>" in r.text
+    # das Fenster zeigt nur die Konsole und ihre Befehle: kein Menü, keine Fusszeile, keine Anleitung von Maschinist
+    assert 'class="mainnav"' not in r.text and 'class="footer"' not in r.text and "GRUB_" not in r.text and "/admin/" not in r.text
+    assert 'href="/ipmi/{}/konsole/anleitung" target="_blank"'.format(sid) in r.text
+    guide = admin.get(here(sid, "/anleitung"))        # die Anleitung ist eine gewöhnliche Seite von Maschinist
+    assert guide.status_code == 200 and 'class="mainnav"' in guide.text and "GRUB_SERIAL_COMMAND" in guide.text
+    assert "Anleitung: Was am Server einzustellen ist" in guide.text and "unsafe-inline" not in guide.headers["content-security-policy"]
     # nur diese Seite erlaubt Stilangaben in der Seite (für xterm.js); Skripte kommen überall nur vom eigenen Server
     assert "style-src 'self' 'unsafe-inline'" in r.headers["content-security-policy"] and "script-src" not in r.headers["content-security-policy"]
     assert "unsafe-inline" not in admin.get("/ipmi/{}".format(sid)).headers["content-security-policy"]
@@ -79,7 +85,8 @@ def test_oeffnen_tippen_trennen(admin, clean, remembered):      # noqa: F811
     r = start(admin, sid)
     # die Grösse folgt ab Werk dem Fenster; an einer Shell lässt sie sich dem Server mitteilen
     assert '<option value="fenster">passend zum Fenster</option><option value="80x24">' in r.text and 'id="konsole-stty"' in r.text
-    assert "verbunden" in r.text and "geöffnet von Administrator" in r.text and "Dieser BMC meldet: Konsole über das Netz eingeschaltet, 115.2 kbit/s" in r.text
+    assert "verbunden" in r.text and "geöffnet von Administrator" in r.text and 'class="mainnav"' not in r.text
+    assert "Dieser BMC meldet: Konsole über das Netz eingeschaltet, 115.2 kbit/s" in admin.get(here(sid, "/anleitung")).text
     assert last_audit() == [("console_open", 1, "")]
     session = console.live(sid)
     assert session and 'sitzung={}"'.format(session.id) in r.text.replace("\n", "")
@@ -277,7 +284,7 @@ def test_ausgeschaltet_und_belegt(admin, clean, remembered, monkeypatch):      #
     monkeypatch.setenv("FAKE_IPMI_SOL", "off")
     r = start(admin, sid)
     assert "Serial over LAN) ist am BMC ausgeschaltet" in r.text and console.get(sid) is None
-    assert "Konsole über das Netz ausgeschaltet" in r.text                 # auch in der Anleitung
+    assert "Konsole über das Netz ausgeschaltet" in admin.get(here(sid, "/anleitung")).text      # auch in der Anleitung
     monkeypatch.delenv("FAKE_IPMI_SOL")
     # am BMC ist noch eine Sitzung offen (etwa aus dessen Weboberfläche): ipmitool sagt es und endet
     (remembered.parent / "zustand.json").write_text(json.dumps({"sol": True}))
@@ -311,7 +318,7 @@ def test_smc_rakp_wird_beim_verbinden_neu_geprueft(admin, clean, device, remembe
     device.rakp = "Enabled"
     assert bmc.poll(sid, force=True) is True
     html = admin.get(here(sid)).text
-    assert "Am BMC ist «SMC RAKP» eingeschaltet" in html and re.search(r'<button class="btn primary">Verbinden', html)
+    assert "Am BMC ist «SMC RAKP» eingeschaltet" in html and re.search(r'<button class="btn sm primary">Verbinden', html)
     remembered.write_text("")
     r = start(admin, sid)
     assert "Am BMC ist «SMC RAKP» eingeschaltet" in r.text and console.get(sid) is None
@@ -343,6 +350,7 @@ def test_rechte(admin, clean, make_user):
     assert "geöffnet von Administrator" in html and session.id in html
     assert type_in(writer, sid, b"hallo\r").status_code == 204 and wait(lambda: "hallo: nicht gefunden" in session.text())
     assert admin.get("/ipmi/9999/konsole").status_code == 404
+    assert reader.get(here(sid, "/anleitung")).status_code == 403 and writer.get(here(sid, "/anleitung")).status_code == 200
 
 
 def test_auskunft_des_bmc_lesen():

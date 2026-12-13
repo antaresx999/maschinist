@@ -209,11 +209,13 @@ zeigt bei Supermicro auch das BIOS.
 - *Ende.* Beim Trennen gibt Maschinist die Konsole am BMC selbst frei; ipmitool kann das beim Beenden nicht. Hält
   der BMC die Konsole für belegt (etwa von seiner Weboberfläche her), gibt es «Fremde Sitzung trennen und verbinden».
 - *Protokoll.* Öffnen und Trennen stehen im Protokoll, mit Namen. Was getippt wird, steht nirgends.
-- *Anleitung* auf der Seite: was im BIOS und in Linux einzustellen ist, mit den Angaben, die der BMC selbst nennt;
+- *Anleitung* auf einer eigenen Seite: was im BIOS und in Linux einzustellen ist, mit den Angaben, die der BMC selbst nennt;
   dazu Knöpfe für Tasten, die der Browser für sich behält (Esc, Del, F2, F11, F12), in der Schreibweise für ein
   BIOS mit Terminalart VT-UTF8.
 - *Absprung* zur Weboberfläche des BMC, auf der Seite des Servers und der Konsole.
-- *Eigenes Fenster und Grösse:* Die Konsole öffnet sich in einem neuen Fenster. Ihre Grösse folgt ab Werk dem
+- *Eigenes Fenster und Grösse:* Die Konsole öffnet sich in einem neuen Fenster, das nur sie zeigt – ohne Menü und
+  Fusszeile von Maschinist, mit einer Leiste ihrer Befehle (verbinden, trennen, Grösse, Tasten). Die Anleitung hat
+  eine eigene Seite, erreichbar über das Fragezeichen in der Leiste. Die Grösse folgt ab Werk dem
   Fenster (nie kleiner als 80 × 24); feste Grössen bleiben wählbar. Weil eine serielle Konsole die Grösse nicht von
   selbst erfährt, tippt ein Knopf sie der Shell als Befehl ein («stty rows … cols …»).
 

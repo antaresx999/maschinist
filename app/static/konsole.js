@@ -31,7 +31,7 @@
     const style = getComputedStyle(box);
     const wide = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16;   // Platz für die Bildlaufleiste
     const top = box.getBoundingClientRect().top + window.scrollY;
-    const high = window.innerHeight - top - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 14;
+    const high = window.innerHeight - top - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 2;
     const cols = Math.max(80, Math.floor(wide / cell[0]));
     const rows = Math.max(24, Math.floor(high / cell[1]));
     if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
