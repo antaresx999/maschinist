@@ -187,7 +187,7 @@ jobs:
           ask "datei lesen $probe" | tee datei1.txt
           grep -qx 'rueckgabe=0' datei1.txt && grep -qx 'besitzer=daemon:daemon' datei1.txt && grep -qx 'rechte=640' datei1.txt
           alt=$(sed -n 's/^sha256=//p' datei1.txt)
-          test "$alt" = "$(sudo sha256sum < $probe | cut -d ' ' -f 1)"
+          test "$alt" = "$(sudo sha256sum $probe | cut -d ' ' -f 1)"
           # ein Verweis und eine Datei, die es nicht gibt: abgewiesen, auch wenn sie in der Liste stehen; anderes ohnehin
           test "$(code 'datei lesen /etc/maschinist-probe/verweis.conf')" = 72
           test "$(code 'datei lesen /etc/maschinist-probe/fehlt.conf')" = 72
@@ -203,7 +203,7 @@ jobs:
           test "$(sudo stat -c '%U:%G %a' $probe)" = "daemon:daemon 640"
           test -z "$(sudo find /etc/maschinist-probe -name '.maschinist.*')"
           neu=$(sed -n 's/^sha256=//p' datei2.txt)
-          test "$neu" = "$(sudo sha256sum < $probe | cut -d ' ' -f 1)"
+          test "$neu" = "$(sudo sha256sum $probe | cut -d ' ' -f 1)"
           # was nicht lesbar ankommt, wird nicht geschrieben
           set +e; echo '!!kein base64!!' | ask "datei schreiben $probe $neu" > /dev/null 2>&1; rc=$?; set -e
           test "$rc" = 72
