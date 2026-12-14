@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ edit.name if edit else t('tpl.new') }} · {{ t('tpl.title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> › <a href="/anwendungen/vorlagen">{{ t('tpl.title') }}</a> ›</p>
+<div class="page-head"><h1>{{ edit.name if edit else t('tpl.new') }}</h1></div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/anwendungen/vorlagen/{{ edit.ref ~ '/bearbeiten' if edit else 'neu' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+  <div class="row">
+    <label>{{ t('plan.name') }}<input name="name" required maxlength="60" value="{{ v.name or '' }}" autocomplete="off"></label>
+    <label>{{ t('tpl.app_name') }}<input name="app_name" maxlength="60" value="{{ v.app_name or '' }}" placeholder="Beispiel ({system})" autocomplete="off"></label>
+  </div>
+  <label>{{ t('tpl.description') }}<input name="description" maxlength="300" value="{{ v.description or '' }}" autocomplete="off"></label>
+  <p class="notice">{{ t('tpl.holes_text') }} <span class="mono">{% for b in builtin %}{{ '{' ~ b ~ '}' }}{{ ' ' if not loop.last }}{% endfor %}</span> – {{ t('tpl.holes_builtin') }}</p>
+  <label>{{ t('app.unit_name') }}<input class="mono" name="unit" maxlength="200" value="{{ v.unit or '' }}" placeholder="beispiel.service" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>{{ t('app.url') }}<input class="mono" name="url" maxlength="500" value="{{ v.url or '' }}" placeholder="http://{adresse}:{port}/healthz" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <div class="row">
+    <label>{{ t('app.expect_text') }}<input name="expect_text" maxlength="200" value="{{ v.expect_text or '' }}" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="verify" value="1"{{ ' checked' if v.verify }}> {{ t('app.verify') }}</label>
+  </div>
+  <label>{{ t('sys.note') }}<textarea name="note" rows="2" maxlength="2000">{{ v.note or '' }}</textarea></label>
+
+  <h2>{{ t('tpl.params') }}</h2>
+  <p class="hint">{{ t('tpl.params_text') }}</p>
+  {% for p in rows %}
+  <div class="param-row">
+    <label>{{ t('tpl.p_key') }}<input class="mono" name="p_key_{{ loop.index0 }}" maxlength="24" value="{{ p.key }}" placeholder="port" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label>{{ t('tpl.p_label') }}<input name="p_label_{{ loop.index0 }}" maxlength="60" value="{{ p.label }}" autocomplete="off"></label>
+    <label>{{ t('tpl.p_default') }}<input name="p_default_{{ loop.index0 }}" maxlength="200" value="{{ p.default }}" autocomplete="off"></label>
+    <label>{{ t('tpl.p_hint') }}<input name="p_hint_{{ loop.index0 }}" maxlength="200" value="{{ p.hint }}" autocomplete="off"></label>
+  </div>
+  {% endfor %}
+  <div class="actions">
+    <a class="btn" href="/anwendungen/vorlagen">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('account.save') }}</button>
+  </div>
+</form>
+{% if edit %}
+<form class="card narrow danger-zone" method="post" action="/anwendungen/vorlagen/{{ edit.ref }}/bearbeiten" data-confirm="{{ t('app.delete_confirm', name=edit.name) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
+  <h2>{{ t('tpl.delete') }}</h2>
+  <p class="hint">{{ t('tpl.delete_hint') }}</p>
+  <div class="actions"><button class="btn danger">{{ t('tpl.delete') }}</button></div>
+</form>
+{% endif %}
+{% endblock %}

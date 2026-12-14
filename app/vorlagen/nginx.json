@@ -1,0 +1,39 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Webserver nginx",
+    "it": "Server web nginx",
+    "fr": "Serveur web nginx",
+    "en": "nginx web server"
+  },
+  "description": {
+    "de": "Der Dienst nginx und seine Startseite.",
+    "it": "Il servizio nginx e la sua pagina iniziale.",
+    "fr": "Le service nginx et sa page d’accueil.",
+    "en": "The nginx service and its start page."
+  },
+  "app_name": "nginx ({system})",
+  "unit": "nginx.service",
+  "url": "http://{adresse}:{port}/",
+  "verify": true,
+  "params": [
+    {
+      "key": "port",
+      "label": {
+        "de": "Port",
+        "it": "Porta",
+        "fr": "Port",
+        "en": "Port"
+      },
+      "default": "80",
+      "hint": {
+        "de": "Der Port, auf dem die Anwendung antwortet.",
+        "it": "La porta su cui risponde l’applicazione.",
+        "fr": "Le port sur lequel l’application répond.",
+        "en": "The port the application answers on."
+      }
+    }
+  ],
+  "expect_text": "",
+  "note": ""
+}

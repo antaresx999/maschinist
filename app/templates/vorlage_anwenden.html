@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ tpl.name }} · {{ t('tpl.title') }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> › <a href="/anwendungen/vorlagen">{{ t('tpl.title') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('tpl.apply_title', name=tpl.name) }}</h1>
+    {% if tpl.description %}<p class="muted">{{ tpl.description }}</p>{% endif %}
+  </div>
+</div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+<div class="card">
+  <h2>{{ t('tpl.contains') }}</h2>
+  <div class="kv">
+    <span>{{ t('app.unit_name') }}</span><b class="mono">{{ tpl.unit or '–' }}</b>
+    <span>{{ t('app.url') }}</span><b class="mono">{{ tpl.url or '–' }}</b>
+    {% if tpl.expect_text %}<span>{{ t('app.expect_text') }}</span><b>{{ tpl.expect_text }}</b>{% endif %}
+    {% if tpl.url %}<span>{{ t('app.cert') }}</span><b>{{ t('tpl.verify_yes') if tpl.verify else t('tpl.verify_no') }}</b>{% endif %}
+  </div>
+  <p class="hint">{{ t('tpl.contains_hint') }}</p>
+</div>
+<form class="card" method="post" action="/anwendungen/vorlagen/{{ tpl.ref }}/anwenden">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <label>{{ t('audit.system') }}
+      <select name="system_id" required>
+        <option value="">–</option>
+        {% for s in systems %}<option value="{{ s.id }}"{{ ' selected' if (v.system_id|string) == (s.id|string) }}>{{ s.name }}{% if s.address %} · {{ s.address }}{% endif %}</option>{% endfor %}
+      </select></label>
+    <label>{{ t('tpl.name_of_app') }}<input name="name" maxlength="60" value="{{ v.name or '' }}" placeholder="{{ tpl.app_name }}" autocomplete="off"></label>
+  </div>
+  <p class="hint">{{ t('tpl.name_hint', pattern=tpl.app_name) }}</p>
+  {% for p in tpl.params %}
+  <label>{{ p.label }}<input name="p_{{ p.key }}" required maxlength="200" value="{{ v['p_' ~ p.key] or '' }}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  {% if p.hint %}<p class="hint">{{ p.hint }}</p>{% endif %}
+  {% endfor %}
+  <div class="actions">
+    <a class="btn" href="/anwendungen/vorlagen">{{ t('users.cancel') }}</a>
+    <button class="btn primary">{{ t('tpl.apply_do') }}</button>
+  </div>
+</form>
+{% endblock %}

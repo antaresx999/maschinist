@@ -385,7 +385,27 @@ CREATE TABLE app_state (
 # Jeder Schritt ist SQL-Text oder eine Funktion (conn). Neue Schritte kommen ans Ende; bestehende ändern sich nie.
 # Trägt eine Funktion das Merkmal ``rebuilds``, baut sie eine Tabelle neu und läuft ohne Prüfung der Fremdschlüssel;
 # geprüft wird vor dem Abschluss.
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]
+V14 = """
+-- Vorlagen für Anwendungen: Dienst und Adresse mit Platzhaltern in geschweiften Klammern; params beschreibt die
+-- Platzhalter, die beim Anwenden als Formular erscheinen – eine Liste aus key, label, default, hint, als JSON.
+-- app_name: der Name, den eine Anwendung aus dieser Vorlage bekommt (auch mit Platzhaltern).
+CREATE TABLE app_templates (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    app_name    TEXT NOT NULL DEFAULT '',
+    unit        TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    expect_text TEXT NOT NULL DEFAULT '',
+    verify      INTEGER NOT NULL DEFAULT 1,
+    note        TEXT NOT NULL DEFAULT '',
+    params      TEXT NOT NULL DEFAULT '[]',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    changed_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14]
 
 
 def connect():

@@ -1,0 +1,39 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Beliebiger systemd-Dienst",
+    "it": "Servizio systemd qualsiasi",
+    "fr": "Service systemd quelconque",
+    "en": "Any systemd service"
+  },
+  "description": {
+    "de": "Überwacht einen Dienst bei systemd – ohne Adresse.",
+    "it": "Sorveglia un servizio di systemd – senza indirizzo.",
+    "fr": "Surveille un service systemd – sans adresse.",
+    "en": "Watches one systemd service – without an address."
+  },
+  "app_name": "{dienst} ({system})",
+  "unit": "{dienst}",
+  "url": "",
+  "verify": true,
+  "params": [
+    {
+      "key": "dienst",
+      "label": {
+        "de": "Dienst bei systemd",
+        "it": "Servizio di systemd",
+        "fr": "Service systemd",
+        "en": "systemd service"
+      },
+      "default": "",
+      "hint": {
+        "de": "Der Name, wie systemd ihn führt, etwa «beispiel» oder «beispiel.service».",
+        "it": "Il nome usato da systemd, per esempio «esempio» o «esempio.service».",
+        "fr": "Le nom utilisé par systemd, par exemple «exemple» ou «exemple.service».",
+        "en": "The name systemd uses, such as “example” or “example.service”."
+      }
+    }
+  ],
+  "expect_text": "",
+  "note": ""
+}

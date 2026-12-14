@@ -37,7 +37,7 @@ Maschinist kennt drei Wege zu einem Server:
 |---|---|
 | Dashboard | Startseite. Zustand aller Systeme und Anwendungen auf einen Blick, offene Störungen, Absprung ins Modul |
 | 1 IPMI | Fernwartung über IPMI 2.0 (drei Supermicro-Server; die Synology auf anderem Weg, siehe Entscheid 3). Kennzahlen je Server, Konsole (Text und Bild), Schalten (ein, aus, Reset …), wichtige Einstellungen des BMC |
-| 2 Systeme | Beliebige Linux-Server mit Updates versorgen; dasselbe für Windows, soweit möglich. Watchdog für Server |
+| 2 Systeme | Beliebige Linux-Server mit Updates versorgen; dasselbe für Windows, soweit möglich (entfällt, Entscheid 22). Watchdog für Server |
 | 3 Anwendungen | Anwendungen auf einem Server überwachen, neu starten, Parameter und Konfiguration ändern. Eine Anwendung samt ihren Einstellmöglichkeiten lässt sich als Vorlage speichern und wiederverwenden |
 
 Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
@@ -65,6 +65,11 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 17 | SNMP läuft über das Programm `snmpbulkwalk` (net-snmp), nicht über eine Python-Bibliothek – aus demselben Grund wie bei ipmitool und ssh (Entscheide 7 und 14): Jede Abfrage lässt sich auf der Befehlszeile nachstellen. Nur **Version 3**, mit Passwort und Verschlüsselung; die älteren Versionen kennen nur ein Kennwort im Klartext. Benutzer und Passwörter stehen nie auf der Befehlszeile, sondern für die Dauer des Aufrufs in einer Datei, die nur der Dienst lesen darf. Maschinist liest über SNMP nur |
 | 18 | **Von selbst** löst Maschinist genau einen Eingriff aus: einen fehlgeschlagenen Dienst auf einem Linux-Server neu starten – so hat es der Nutzer entschieden (2026-12-13). Ab Werk aus, je System einzuschalten; je Dienst höchstens einmal in der Stunde und dreimal in 24 Stunden, nie während einer Wartung; jeder Versuch im Protokoll und als Meldung. Das Programm auf dem Server startet nur Dienste neu, die wirklich fehlgeschlagen sind. Einen Server von selbst neu starten oder über den BMC zurücksetzen wird **nicht** gebaut: Fällt nur das Netz zwischen Maschinist und den Servern aus, sähe es aus, als stünden alle |
 | 19 | **Anwendungen:** Welche Dienste Maschinist schalten darf, bestimmt der Server – nicht Maschinist. Der Administrator eines Servers trägt sie dort in `/etc/maschinist/dienste` ein; was nicht darin steht, schaltet das Programm auf dem Server nicht und liest dessen Protokoll nicht, was auch immer Maschinist verlangt. Lesen (Zustand eines Dienstes) geht ohne Freigabe. Damit bleibt es bei der festen Befehlsliste aus Entscheid 13 und 15: Frei wählbare Befehle aus Vorlagen, wie sie der erste Plan vorsah, gibt es nicht – wer die Datenbank von Maschinist in die Hand bekäme, hätte sonst root auf allen Servern |
+| 20 | **Konfiguration und eigene Aktionen** von Anwendungen werden gebaut – so hat es der Nutzer entschieden (2026-12-14). Es gilt derselbe Grundsatz wie in Entscheid 19: Der Server gibt frei, nicht Maschinist. Jede Datei, die Maschinist lesen und schreiben darf, und jede Aktion samt ihrem Befehl steht in einer Liste auf dem Server, die root gehört; Maschinist löst eine Aktion nur über ihren Namen aus und kann den Befehl nicht ändern. Maschinist merkt sich jede Fassung einer Datei, zeigt die Änderung vor dem Speichern und bietet den Rückweg. Bearbeiten und Auslösen nur für Administratoren. In Kauf genommen: Wer eine Konfigurationsdatei schreiben darf, kann bei vielen Diensten Befehle als dieser Dienst ausführen | 2026-12-14 |
+| 21 | Die Synology wird von Maschinist **nicht heruntergefahren und nicht neu gestartet** (Antwort auf Frage 8). Es bleibt bei Lesen, Störungen und Wecken; bei Maschinist liegt kein Konto der Synology mit Administratorrechten | 2026-12-14 |
+| 22 | **Windows entfällt** (Antwort auf Frage 7): Die Etappe E13 ist gestrichen, die Zugangsart «SSH (Windows)» wird nicht gebaut | 2026-12-14 |
+| 23 | Rechte bleiben **je Modul** (kein Zugriff, lesen, schreiben) und für Administratoren; feiner je Gruppe von Systemen wird nicht gebaut (Antwort auf Frage 9) | 2026-12-14 |
+| 24 | **Vorlagen** enthalten keine Befehle (Folge aus Entscheid 19): Sie beschreiben Dienst, Adresse und erwarteten Text einer Anwendung, mit Platzhaltern in geschweiften Klammern – `{adresse}` und `{system}` füllt Maschinist aus dem gewählten System, alle anderen sind Parameter der Vorlage und erscheinen beim Anwenden als Formular. Eine Anwendung aus einer Vorlage ist danach eine gewöhnliche Anwendung; spätere Änderungen an der Vorlage wirken nicht auf sie zurück. Was eingesetzt ist, wird geprüft wie eine Eingabe von Hand. Mitgelieferte Vorlagen liegen als Dateien bei und sind unveränderlich; anpassen heisst kopieren | 2026-12-14 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -102,7 +107,6 @@ hat einen oder mehrere **Zugänge**; was Maschinist darüber zeigen und tun kann
 | BMC (IPMI 2.0) | Temperaturen, Lüfter, Spannungen, Netzteile, Stromaufnahme, Ereignisprotokoll, Seriennummern | Ein, aus, Reset, Startgerät, Textkonsole, Einstellungen des BMC |
 | BMC (grafische Konsole) | Bild des Servers, auch vor dem Start des Betriebssystems | Tastatur und Maus |
 | SSH (Linux) | Auslastung von Prozessor und Arbeitsspeicher, Platten, Dienste, ausstehende Updates | Updates, Neustart, Dienste, Konfiguration |
-| SSH (Windows) | Auslastung, Platten, Dienste, ausstehende Updates | Updates, Neustart, Dienste |
 | SNMP | Zustand von Geräten ohne SSH oder zusätzlich dazu (Synology, später Switches, USV) | – |
 | Wake-on-LAN | – | Einschalten ohne BMC |
 | Von aussen | Erreichbarkeit (Ping, Port, HTTP), Antwortzeit, Ablauf des Zertifikats | – |
@@ -296,7 +300,7 @@ Supermicro-Platinen bieten dafür Redfish an, teils nur mit Lizenz (offene Frage
 - *Andere Geräte:* Ein Gerät, das die Nummern von Synology nicht kennt, wird mit dem gelesen, was jeder SNMP-Dienst
   nennt (Name, Laufzeit, Last, Arbeitsspeicher, Dateisysteme, Netzwerkkarten).
 - *Nicht gebaut:* Herunterfahren und Neustart. Dafür bräuchte Maschinist an der Synology ein Konto mit
-  Administratorrechten (über die Schnittstelle von DSM oder SSH) – siehe Frage 8. Eine Konsole vor dem Start gibt es
+  Administratorrechten (über die Schnittstelle von DSM oder SSH) – das ist so entschieden (Entscheid 21). Eine Konsole vor dem Start gibt es
   bei diesem Gerät nicht.
 
 ### Modul 2: Systeme
@@ -399,9 +403,8 @@ Der Plan im Ganzen:
 - Neustart nötig: anzeigen, auf Wunsch gleich oder im Wartungsfenster neu starten.
 - Zeitplan: Updates je Gruppe in einem Wartungsfenster, mit Meldung vorher und nachher. Pakete zurückhalten.
 
-**Windows.** Machbar über den SSH-Dienst, den Windows mitbringt (ab Windows 10 und Server 2019), und PowerShell.
-Windows erlaubt das Einspielen von Updates nicht aus einer Fernsitzung; Maschinist legt dafür eine geplante
-Aufgabe an und liest deren Ergebnis. Eigene Etappe, an einem echten Windows zu prüfen (offene Frage 7).
+**Windows.** Entfällt (Entscheid 22). Vorgesehen war der Weg über den SSH-Dienst, den Windows mitbringt, und
+PowerShell; das Einspielen von Updates hätte dort eine geplante Aufgabe verlangt.
 
 **Watchdog.** Regeln je System oder Gruppe: nicht erreichbar, Platte voll, Last oder Arbeitsspeicher über einer
 Schwelle, Temperatur, Lüfter steht, Netzteil ausgefallen, neues kritisches Ereignis am BMC, Dienst
@@ -430,7 +433,20 @@ Minute:
 - *Rechte:* Anlegen und ändern dürfen nur Administratoren (eine Adresse ist etwas, das Maschinist aufruft); schalten
   und das Protokoll lesen verlangt Schreibrecht am Modul.
 
-Nicht gebaut: Konfigurationsdateien bearbeiten, eigene Aktionen, Vorlagen (siehe unten und Frage 23).
+**Gebaut (E12; Entscheid 24).** Vorlagen für Anwendungen, nur für Administratoren:
+
+- *Anlegen:* von Hand, als Kopie einer anderen Vorlage oder aus einer eingerichteten Anwendung («Als Vorlage
+  speichern»; steht in ihrer Adresse die Adresse des Systems, wird daraus der Platzhalter `{adresse}`).
+- *Parameter:* bis zu zwölf je Vorlage, je mit Schlüssel, Bezeichnung, Vorgabe und Hinweis.
+- *Anwenden:* System wählen, Parameter ausfüllen – daraus entsteht eine Anwendung, die gleich geprüft wird. Die Seite
+  zeigt vorher, was die Vorlage anlegt.
+- *Als Datei:* aus- und einlesen als JSON (höchstens 64 KiB, mit Kennung der Fassung); eine eingelesene Vorlage wird
+  geprüft wie eine von Hand angelegte.
+- *Mitgeliefert:* beliebiger systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker – in
+  vier Sprachen.
+
+Noch nicht gebaut: Konfigurationsdateien bearbeiten und eigene Aktionen (entschieden, Entscheid 20). Kommen sie, nimmt
+die Vorlage auch die Dateien und die Namen der Aktionen auf; die Datei einer Vorlage trägt dafür eine Fassung.
 
 **Überwachen.** Läuft der Dienst (systemd)? Antwortet die Adresse (HTTP: Status, erwarteter Text, Antwortzeit,
 Zertifikat)? Ist der Port offen? Dazu Fassung, Speicher- und Prozessorverbrauch des Dienstes, die letzten Zeilen
@@ -448,9 +464,9 @@ Kommt er nicht hoch, wird die alte Fassung zurückgespielt. Geheime Werte bleibe
 **Vorlagen.** Eine Vorlage beschreibt: Dienste, Prüfungen, Konfigurationsdateien mit Parametern, Aktionen,
 Protokollquellen. Sie lässt sich aus einer eingerichteten Anwendung speichern, auf andere Systeme anwenden und
 als Datei (JSON) aus- und einlesen. Mitgeliefert werden allgemeine Vorlagen (beliebiger systemd-Dienst,
-Webserver, Datenbank); Vorlagen für eigene Anwendungen legt man selbst an. Weil die Befehle einer Vorlage auf
-den Servern laufen, dürfen nur Administratoren Vorlagen anlegen, ändern und einlesen; vor der ersten Anwendung
-zeigt Maschinist alle Befehle.
+Webserver, Datenbank); Vorlagen für eigene Anwendungen legt man selbst an. Nur Administratoren dürfen Vorlagen
+anlegen, ändern, einlesen und anwenden. Befehle enthält eine Vorlage nicht (Entscheid 24) – der ursprüngliche Plan,
+vor der ersten Anwendung alle Befehle zu zeigen, entfällt damit.
 
 ### Benachrichtigungen
 
@@ -517,7 +533,7 @@ einem unverschlüsselten.
 
 Die Tests laufen ohne Hardware: gegen einen nachgestellten BMC, einen SSH-Dienst im Testlauf und aufgezeichnete
 Antworten. Der Zeitgeber läuft in den Tests nicht mit. Was nur an echten Geräten zu prüfen ist (Sensoren der
-Supermicro-Platinen, Konsole, Synology, Windows), steht je Etappe unter «Offen» – und wird an einem Server
+Supermicro-Platinen, Konsole, Synology), steht je Etappe unter «Offen» – und wird an einem Server
 geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 
 ## 5. Etappen
@@ -533,11 +549,11 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E6 | Grafische Konsole im Browser: je Platine über die VNC-Variante des BMC oder durchgereicht aus dessen eigener Konsole; Tastatur, Maus, Tastenkombinationen | Stufe 1 gebaut (0.9.0), dabei bleibt es (Entscheid 12): Absprung in die Konsole des BMC mit Einmal-Schlüssel über Redfish (Entscheid 11). Geprüft gegen einen nachgestellten BMC und an einem echten Server (Baureihe X12): Die Konsole öffnet sich und zeigt das Bild. Rest siehe Frage 18 |
 | E7 | Linux lesen: SSH-Zugang einrichten, Kennzahlen, Verlauf, ausstehende Updates; SSH-Terminal für Administratoren | gebaut (0.10.2), ohne das SSH-Terminal (Entscheid 13). Geprüft gegen ein nachgestelltes ssh und an drei echten Proxmox-Servern: einrichten, Schlüssel bestätigen, lesen, ZFS-Pools, Skript erneuern. Rest siehe Frage 19 |
 | E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft sind Teil 1 und aus Teil 2 das Aufräumen und ein Plan auf Knopfdruck; Zeitplan, Neustart im Plan und Sperren an keinem echten Server. Rest siehe Frage 20 |
-| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An einer echten Synology gelesen und daran berichtigt (0.14.1, Datenbank Schritt 11; Frage 21). Offen: Herunterfahren und Neustart (Frage 8) |
+| E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An einer echten Synology gelesen und daran berichtigt (0.14.1, Datenbank Schritt 11; Frage 21). Herunterfahren und Neustart werden nicht gebaut (Entscheid 21) |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | Gebaut. Teil 1 (0.15.0): sechs Regeln für Linux-Server mit Störung und Meldung, einstellbare Schwellen, Lebenszeichen von Maschinist selbst. Teil 2 (0.16.0): fehlgeschlagene Dienste neu starten, auf Knopfdruck und – je System einschaltbar – von selbst (Entscheid 18; Datenbank Schritt 12; `maschinist-pflegen` Fassung 4). Geprüft gegen das nachgestellte ssh; das Programm für den Server prüft das CI an einem echten Linux. An eigenen Servern nicht geprüft |
-| E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | Teil 1 gebaut (0.17.0): Dienst und Adresse überwachen, Störungen, starten/stoppen/neu starten/neu laden, Protokoll lesen; der Server gibt je Dienst frei (Entscheid 19; Datenbank Schritt 13; `maschinist-lesen` 7, `maschinist-pflegen` 5). Geprüft gegen das nachgestellte ssh und Web-Dienste auf dem eigenen Rechner; die Programme für den Server prüft das CI an einem echten Linux. An einem eigenen Server geprüft (2026-12-13): Dienst lesen, freigeben, Protokoll lesen; dabei zwei Dinge berichtigt – der Hinweis, wenn dem Server die Freigabe zum Ändern fehlt (0.17.1), und «Neu laden» nur bei Diensten, die es können (0.17.2, `maschinist-lesen` 8). Am eigenen Server noch nicht gelaufen: starten, stoppen, neu starten; die Prüfung einer Adresse. Offen: Konfiguration bearbeiten (Frage 23) |
-| E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | offen |
-| E13 | Windows: Kennzahlen, Updates, Neustart | offen |
+| E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | Teil 1 gebaut (0.17.0): Dienst und Adresse überwachen, Störungen, starten/stoppen/neu starten/neu laden, Protokoll lesen; der Server gibt je Dienst frei (Entscheid 19; Datenbank Schritt 13; `maschinist-lesen` 7, `maschinist-pflegen` 5). Geprüft gegen das nachgestellte ssh und Web-Dienste auf dem eigenen Rechner; die Programme für den Server prüft das CI an einem echten Linux. An einem eigenen Server geprüft (2026-12-13): Dienst lesen, freigeben, Protokoll lesen; dabei zwei Dinge berichtigt – der Hinweis, wenn dem Server die Freigabe zum Ändern fehlt (0.17.1), und «Neu laden» nur bei Diensten, die es können (0.17.2, `maschinist-lesen` 8). Am eigenen Server noch nicht gelaufen: starten, stoppen, neu starten; die Prüfung einer Adresse. Teil 2 offen, aber entschieden (Entscheid 20): Konfigurationsdateien bearbeiten und eigene Aktionen, je Datei und Aktion vom Server freigegeben |
+| E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | Gebaut (0.18.0; Entscheid 24): Vorlagen mit Platzhaltern und Parametern, anlegen von Hand, als Kopie oder aus einer Anwendung, anwenden auf ein System, aus- und einlesen als Datei, sieben mitgelieferte in vier Sprachen; Datenbank Schritt 14. Konfigurationsdateien und Aktionen nimmt eine Vorlage erst mit E11 Teil 2 auf. Geprüft gegen nachgestellte Server und einen Web-Dienst auf dem eigenen Rechner |
+| E13 | ~~Windows: Kennzahlen, Updates, Neustart~~ | gestrichen (Entscheid 22) |
 | E14 | Abschluss: Dashboard mit Kennzahlen aller Module; Schnittstelle für einen Agenten; Docker als zweiter Weg | offen |
 
 Die Sicherung kommt früh (E1), weil ab dann Zugangsdaten im System liegen. Die Benachrichtigungen kommen vor den
@@ -571,9 +587,9 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 4 | Welcher Server darf zum Prüfen aus- und eingeschaltet werden? Je BMC braucht es einen Benutzer für Maschinist | E2, E3 |
 | 5 | ~~Welche Kanäle für Meldungen zuerst?~~ Beantwortet: E-Mail und Gotify (Entscheid 9) | E4 |
 | 6 | ~~SSH auf den Servern: eigener Benutzer mit fester Befehlsliste oder Root?~~ Beantwortet: eigener Benutzer (Entscheid 13) | E7, E11 |
-| 7 | Windows: Gibt es Rechner dafür, welche Fassungen? | E13 |
-| 8 | Synology: Updates von DSM werden nur gemeldet, nicht angestossen. Offen ist, ob Maschinist die Synology herunterfahren und neu starten können soll: Das verlangt dort ein Konto mit Administratorrechten, dessen Passwort bei Maschinist liegt – über die Schnittstelle von DSM (ohne zweiten Faktor für dieses Konto) oder über SSH. Lesen und Wecken kommen ohne ein solches Konto aus | E9 |
-| 9 | Rechte feiner als je Modul – je Gruppe von Systemen (etwa: darf nur die Testserver schalten)? | E1 |
+| 7 | ~~Windows: Gibt es Rechner dafür, welche Fassungen?~~ Beantwortet: Windows entfällt (Entscheid 22) | erledigt |
+| 8 | ~~Synology: Soll Maschinist sie herunterfahren und neu starten können?~~ Beantwortet: nein (Entscheid 21). Updates von DSM werden weiterhin nur gemeldet, nicht angestossen | erledigt |
+| 9 | ~~Rechte feiner als je Modul – je Gruppe von Systemen?~~ Beantwortet: nein, je Modul genügt (Entscheid 23) | erledigt |
 | 10 | Wahl der Bibliotheken: entschieden – für SSH das Programm `ssh` (Entscheid 14), für SNMP das Programm `snmpbulkwalk` statt `pysnmp` (Entscheid 17) | erledigt |
 | 11 | Mit welchen Anwendungen beginnt Modul 3? Erledigt für Teil 1: Jede Anwendung ist ein systemd-Dienst, eine Adresse oder beides – eigene Vorlagen braucht es dafür nicht | erledigt |
 | 12 | Agent auf den Servern (Entscheid 2: später möglich) und Docker als zweiter Weg der Installation | E14 |
@@ -587,4 +603,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Aus Teil 2 ist an einem Raspberry Pi das Aufräumen als eigener Lauf gelaufen (sechs Pakete eines alten Kernels entfernt, wie beim Lesen vorhergesagt). Ein Plan mit zwei Raspberry Pi lief auf Knopfdruck in der festgelegten Reihenfolge durch (vollständig, je mit Aufräumen danach; es stand nichts aus) und meldete sein Ergebnis über Gotify und E-Mail. Ungeprüft an echten Servern: ein Plan, der von selbst nach Zeitplan beginnt, der Neustart im Plan mit dem Warten auf die Rückkehr, das Ende des Wartungsfensters, das Sperren, Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |
 | 21 | Synology am echten Gerät: gelesen an einer DS1823xs+ mit DSM 7 (2026-12-13) – alle Angaben kommen, auch Gesundheit und Lebensdauer der Platten; eine Runde dauert 0,4 Sekunden. Drei Abweichungen von der Annahme, behoben in 0.14.1: Unter einem Volume blendet Synology Ordner ein zweites Mal ein, die wie eigene Volumes aussahen (jetzt zählt nur das Volume selbst; Datenbank Schritt 11 entfernt die überzähligen Messwerte); die Tabelle der Speicherpools führt auch die Volumes (jetzt gekennzeichnet; ein ganz zugeteilter Pool steht bei 100 % und ist kein Mangel); mit Open vSwitch steht jede Netzwerkkarte doppelt da (jetzt jede Hardware-Adresse einmal). Offen: ein echter Mangel (beeinträchtigter Pool, ausgefallene Platte) ist nur nachgestellt geprüft; das Wecken über das Netz ist nicht ausprobiert; Erweiterungseinheiten gibt es an diesem Gerät keine | E9 |
 | 22 | Automatische Eingriffe: entschieden (Entscheid 18) – nur der Dienst-Neustart. Offen bleibt die Prüfung an echten Servern: ein wirklich fehlgeschlagener Dienst, der Neustart von selbst samt Meldung, die Obergrenze über einen Tag | E10 |
-| 23 | Anwendungen, zweiter Teil: Konfigurationsdateien bearbeiten (mit Fassungen, Prüfung und Rückweg) und eigene Aktionen. Nach Entscheid 19 müsste auch das der Server freigeben – welche Dateien Maschinist lesen und schreiben darf, welche Befehle es auslösen darf –, in derselben Liste. Zu entscheiden ist, ob das gewünscht ist: Eine Konfigurationsdatei schreiben zu dürfen, heisst bei vielen Diensten, beliebige Befehle als dieser Dienst ausführen zu können. Offen auch die Prüfung von Teil 1 an echten Servern | E11 |
+| 23 | Anwendungen, zweiter Teil: Konfigurationsdateien bearbeiten (mit Fassungen, Prüfung und Rückweg) und eigene Aktionen – entschieden (Entscheid 20), noch nicht gebaut. Am echten Server ist aus Teil 1 gelaufen: Zustand lesen, Protokoll lesen, neu starten, und dass «Neu laden» bei einem Dienst wegfällt, der es nicht kann. Ungeprüft: stoppen und starten, die Prüfung einer Adresse samt Zertifikat, eine Störung einer Anwendung bis zur Meldung | E11 |

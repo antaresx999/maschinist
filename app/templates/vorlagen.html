@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ t('tpl.title') }} · {{ t('mod.anwendungen.name') }} · {{ site_name }}{% endblock %}
+{% macro listing(entries) %}
+<div class="card table-card"><table class="table">
+  <thead><tr><th>{{ t('plan.name') }}</th><th class="hide-sm">{{ t('app.unit') }}</th><th class="hide-sm">{{ t('app.address') }}</th><th></th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  <tr>
+    <td><b>{{ e.name }}</b>{% if e.description %}<br><span class="sub">{{ e.description }}</span>{% endif %}</td>
+    <td class="hide-sm mono">{{ e.unit or '–' }}</td>
+    <td class="hide-sm mono">{{ e.url or '–' }}</td>
+    <td class="row-actions">
+      <a class="btn primary" href="/anwendungen/vorlagen/{{ e.ref }}/anwenden">{{ t('tpl.apply') }}</a>
+      {% if e.shipped %}<a class="btn" href="/anwendungen/vorlagen/neu?von={{ e.ref }}">{{ t('tpl.copy') }}</a>
+      {% else %}<a class="btn" href="/anwendungen/vorlagen/{{ e.ref }}/bearbeiten">{{ t('app.edit') }}</a>{% endif %}
+      <a class="btn" href="/anwendungen/vorlagen/{{ e.ref }}/datei">{{ t('tpl.file') }}</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('tpl.title') }}</h1>
+    <p class="muted">{{ t('tpl.intro') }}</p>
+  </div>
+  <a class="btn primary" href="/anwendungen/vorlagen/neu">{{ t('tpl.new') }}</a>
+</div>
+
+<div class="section-row"><h2>{{ t('tpl.own') }}</h2></div>
+{% if own %}{{ listing(own) }}{% else %}<p class="muted">{{ t('tpl.own_none') }}</p>{% endif %}
+
+<div class="section-row"><h2>{{ t('tpl.shipped') }}</h2></div>
+<p class="muted">{{ t('tpl.shipped_text') }}</p>
+{{ listing(shipped) }}
+
+<form class="card narrow" method="post" action="/anwendungen/vorlagen/einlesen" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>{{ t('tpl.import') }}</h2>
+  <p class="hint">{{ t('tpl.import_text', n=FILE_MAX) }}</p>
+  <label>{{ t('tpl.import_file') }}<input type="file" name="datei" accept="application/json,.json" required></label>
+  <div class="actions"><button class="btn">{{ t('tpl.import') }}</button></div>
+</form>
+{% endblock %}

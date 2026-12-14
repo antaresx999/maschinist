@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1) und das Überwachen und Schalten von Anwendungen (E11, Teil 1). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1), das Überwachen und Schalten von Anwendungen (E11, Teil 1) und Vorlagen dafür (E12). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -18,7 +18,7 @@ Italienisch, Französisch oder Englisch.
 | Modul | Inhalt |
 |---|---|
 | IPMI | Fernwartung über IPMI 2.0: Temperaturen, Lüfter, Netzteile, Stromaufnahme, Ereignisprotokoll; ein, aus, Reset; Textkonsole und grafische Konsole im Browser |
-| Systeme | Linux-Server über SSH: Auslastung, ausstehende Updates anzeigen und einspielen, Neustart; Watchdog mit Meldungen und automatischen Eingriffen; Windows, soweit möglich |
+| Systeme | Linux-Server über SSH: Auslastung, ausstehende Updates anzeigen und einspielen, Neustart; Watchdog mit Meldungen und automatischen Eingriffen |
 | Anwendungen | Anwendungen überwachen, neu starten und einstellen; eine Anwendung samt ihren Einstellmöglichkeiten als Vorlage speichern und wiederverwenden |
 
 ## Installieren
@@ -206,6 +206,11 @@ Antwortzeit, Gültigkeit des Zertifikats); stimmt etwas nicht, entsteht eine St�
   `/etc/maschinist/dienste` ein, je Zeile einen. Was dort nicht steht, fasst das Programm auf dem Server nicht an.
   Lesen geht ohne Freigabe.
 - **Rechte:** Anlegen dürfen nur Administratoren; schalten und das Protokoll lesen verlangt Schreibrecht am Modul.
+- **Vorlagen:** Eine Vorlage beschreibt eine Anwendung einmal – Dienst, Adresse, erwarteter Text – mit Platzhaltern
+  wie `{adresse}` oder `{port}`. Beim Anwenden wählt man das System und füllt die Parameter aus. Vorlagen lassen sich
+  aus einer eingerichteten Anwendung speichern und als Datei (JSON) aus- und einlesen; einige allgemeine liegen bei
+  (systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker). Befehle enthält eine
+  Vorlage nicht.
 
 ## Störungen und Meldungen
 

@@ -9,7 +9,8 @@
   </div>
   <div class="actions wrap">
     <form method="post" action="/anwendungen/{{ entry.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ t('ipmi.refresh') }}</button></form>
-    {% if is_admin %}<a class="btn" href="/anwendungen/{{ entry.id }}/bearbeiten">{{ t('app.edit') }}</a>{% endif %}
+    {% if is_admin %}<a class="btn" href="/anwendungen/{{ entry.id }}/bearbeiten">{{ t('app.edit') }}</a>
+    <a class="btn" href="/anwendungen/vorlagen/neu?aus={{ entry.id }}">{{ t('tpl.from_app') }}</a>{% endif %}
   </div>
 </div>
 {% if entry.level == 'pending' %}<p class="notice">{{ t('ipmi.pending_text') }}</p>{% endif %}

@@ -1,0 +1,22 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Datenbank MariaDB",
+    "it": "Database MariaDB",
+    "fr": "Base de données MariaDB",
+    "en": "MariaDB database"
+  },
+  "description": {
+    "de": "Der Dienst mariadb.",
+    "it": "Il servizio mariadb.",
+    "fr": "Le service mariadb.",
+    "en": "The mariadb service."
+  },
+  "app_name": "MariaDB ({system})",
+  "unit": "mariadb.service",
+  "url": "",
+  "verify": true,
+  "params": [],
+  "expect_text": "",
+  "note": ""
+}

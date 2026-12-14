@@ -1,0 +1,22 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Docker",
+    "it": "Docker",
+    "fr": "Docker",
+    "en": "Docker"
+  },
+  "description": {
+    "de": "Der Dienst docker. Die einzelnen Container überwacht Maschinist damit nicht.",
+    "it": "Il servizio docker. I singoli container non vengono sorvegliati.",
+    "fr": "Le service docker. Les conteneurs eux-mêmes ne sont pas surveillés.",
+    "en": "The docker service. Maschinist does not watch the individual containers this way."
+  },
+  "app_name": "Docker ({system})",
+  "unit": "docker.service",
+  "url": "",
+  "verify": true,
+  "params": [],
+  "expect_text": "",
+  "note": ""
+}

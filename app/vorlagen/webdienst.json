@@ -1,0 +1,66 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Webdienst mit Prüfadresse",
+    "it": "Servizio web con indirizzo di verifica",
+    "fr": "Service web avec adresse de contrôle",
+    "en": "Web service with a check address"
+  },
+  "description": {
+    "de": "Ein Dienst bei systemd, der auf einem Port antwortet – etwa eine eigene Anwendung mit einer Prüfseite.",
+    "it": "Un servizio di systemd che risponde su una porta – per esempio un’applicazione propria con una pagina di verifica.",
+    "fr": "Un service systemd qui répond sur un port – par exemple une application maison avec une page de contrôle.",
+    "en": "A systemd service that answers on a port – such as an application of your own with a health page."
+  },
+  "app_name": "{dienst} ({system})",
+  "unit": "{dienst}",
+  "url": "http://{adresse}:{port}{pfad}",
+  "verify": true,
+  "params": [
+    {
+      "key": "dienst",
+      "label": {
+        "de": "Dienst bei systemd",
+        "it": "Servizio di systemd",
+        "fr": "Service systemd",
+        "en": "systemd service"
+      },
+      "default": "",
+      "hint": ""
+    },
+    {
+      "key": "port",
+      "label": {
+        "de": "Port",
+        "it": "Porta",
+        "fr": "Port",
+        "en": "Port"
+      },
+      "default": "8080",
+      "hint": {
+        "de": "Der Port, auf dem die Anwendung antwortet.",
+        "it": "La porta su cui risponde l’applicazione.",
+        "fr": "Le port sur lequel l’application répond.",
+        "en": "The port the application answers on."
+      }
+    },
+    {
+      "key": "pfad",
+      "label": {
+        "de": "Pfad der Prüfseite",
+        "it": "Percorso della pagina di verifica",
+        "fr": "Chemin de la page de contrôle",
+        "en": "Path of the health page"
+      },
+      "default": "/healthz",
+      "hint": {
+        "de": "Beginnt mit einem Schrägstrich; «/» für die Startseite.",
+        "it": "Inizia con una barra; «/» per la pagina iniziale.",
+        "fr": "Commence par une barre oblique; «/» pour la page d’accueil.",
+        "en": "Starts with a slash; “/” for the start page."
+      }
+    }
+  ],
+  "expect_text": "",
+  "note": ""
+}

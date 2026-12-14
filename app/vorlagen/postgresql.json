@@ -1,0 +1,50 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Datenbank PostgreSQL",
+    "it": "Database PostgreSQL",
+    "fr": "Base de données PostgreSQL",
+    "en": "PostgreSQL database"
+  },
+  "description": {
+    "de": "Ein Cluster von PostgreSQL unter Debian. Überwacht wird der Dienst des Clusters, nicht «postgresql.service»: Der gilt auch dann als aktiv, wenn kein Cluster läuft.",
+    "it": "Un cluster di PostgreSQL sotto Debian. Viene sorvegliato il servizio del cluster, non «postgresql.service»: questo risulta attivo anche quando nessun cluster è in funzione.",
+    "fr": "Un cluster PostgreSQL sous Debian. C’est le service du cluster qui est surveillé, pas «postgresql.service»: celui-ci passe pour actif même si aucun cluster ne tourne.",
+    "en": "A PostgreSQL cluster on Debian. The cluster’s own service is watched, not “postgresql.service”, which counts as active even when no cluster is running."
+  },
+  "app_name": "PostgreSQL ({system})",
+  "unit": "postgresql@{version}-{cluster}.service",
+  "url": "",
+  "verify": true,
+  "params": [
+    {
+      "key": "version",
+      "label": {
+        "de": "Hauptversion",
+        "it": "Versione principale",
+        "fr": "Version majeure",
+        "en": "Major version"
+      },
+      "default": "17",
+      "hint": {
+        "de": "Auf dem Server zeigt «pg_lsclusters» Version und Namen.",
+        "it": "Sul server «pg_lsclusters» mostra versione e nome.",
+        "fr": "Sur le serveur, «pg_lsclusters» indique la version et le nom.",
+        "en": "On the server, “pg_lsclusters” shows version and name."
+      }
+    },
+    {
+      "key": "cluster",
+      "label": {
+        "de": "Name des Clusters",
+        "it": "Nome del cluster",
+        "fr": "Nom du cluster",
+        "en": "Cluster name"
+      },
+      "default": "main",
+      "hint": ""
+    }
+  ],
+  "expect_text": "",
+  "note": ""
+}

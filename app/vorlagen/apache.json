@@ -1,0 +1,39 @@
+{
+  "maschinist_vorlage": 1,
+  "name": {
+    "de": "Webserver Apache",
+    "it": "Server web Apache",
+    "fr": "Serveur web Apache",
+    "en": "Apache web server"
+  },
+  "description": {
+    "de": "Der Dienst apache2, wie Debian ihn nennt, und seine Startseite.",
+    "it": "Il servizio apache2, come lo chiama Debian, e la sua pagina iniziale.",
+    "fr": "Le service apache2, tel que Debian le nomme, et sa page d’accueil.",
+    "en": "The apache2 service, as Debian names it, and its start page."
+  },
+  "app_name": "Apache ({system})",
+  "unit": "apache2.service",
+  "url": "http://{adresse}:{port}/",
+  "verify": true,
+  "params": [
+    {
+      "key": "port",
+      "label": {
+        "de": "Port",
+        "it": "Porta",
+        "fr": "Port",
+        "en": "Port"
+      },
+      "default": "80",
+      "hint": {
+        "de": "Der Port, auf dem die Anwendung antwortet.",
+        "it": "La porta su cui risponde l’applicazione.",
+        "fr": "Le port sur lequel l’application répond.",
+        "en": "The port the application answers on."
+      }
+    }
+  ],
+  "expect_text": "",
+  "note": ""
+}
