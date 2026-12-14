@@ -287,3 +287,18 @@ fieldset.plain .hint { margin: .25rem 0 .7rem; }
 /* Vorlagen: eine Zeile je Parameter */
 .param-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 2fr); gap: 0 .8rem; }
 @media (max-width: 760px) { .param-row { grid-template-columns: 1fr 1fr; } }
+
+/* Anwendungen: Datei bearbeiten und vergleichen */
+textarea.file-edit { min-height: 22rem; word-break: normal; white-space: pre; tab-size: 4; }
+pre.diff { white-space: pre; overflow-x: auto; }
+pre.diff span { display: inline-block; min-width: 100%; }
+pre.diff .d-add { background: color-mix(in srgb, var(--pos) 16%, transparent); }
+pre.diff .d-del { background: color-mix(in srgb, var(--neg) 14%, transparent); }
+pre.diff .d-hunk, pre.diff .d-head { color: var(--muted); }
+.kv.flat { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 1rem; }
+table.plain { width: 100%; border-collapse: collapse; }
+table.plain td { padding: .45rem 0; border-top: 1px solid var(--line); vertical-align: middle; }
+table.plain tr:first-child td { border-top: 0; }
+h1.mono { font-size: 1.15rem; }
+.mono.wrap { word-break: break-all; }
+.cards.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }

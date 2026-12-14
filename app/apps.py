@@ -31,6 +31,8 @@ CERT_WARN = 14                  # Tage: Läuft das Zertifikat früher ab, fällt
 LOG_LINES = 200
 NAME_MAX, TEXT_MAX = 60, 200
 UNITS_MAX = 20                  # so viele Dienste fragt Maschinist in einem Aufruf ab
+EXTRAS_MAX = 20                 # so viele Dateien und so viele Aktionen hat eine Anwendung höchstens
+PATH_MAX, LABEL_MAX = 400, 60
 
 _lock = threading.Lock()
 _busy = set()
@@ -64,6 +66,7 @@ def save(conn, app_id, form):
         raise Invalid("app.err_url")
     if not unit and not url:
         raise Invalid("app.err_nothing")
+    files, actions = parse_files(form.get("files")), parse_actions(form.get("actions"))
     values = (system_id, name, unit, url, str(form.get("expect_text") or "").strip()[:TEXT_MAX], 1 if form.get("verify") == "1" else 0,
               str(form.get("note") or "").strip()[:2000])
     before = get(conn, app_id) if app_id else None
@@ -76,7 +79,111 @@ def save(conn, app_id, form):
         if before and (before["name"], before["system_id"]) != (name, system_id):     # unter dem alten Namen offene Störungen enden
             watch.close_key(conn, before["system_id"], watch.APP_KINDS, before["name"])
         conn.execute("DELETE FROM app_state WHERE app_id=?", (app_id,))               # der Stand gehörte zu den alten Angaben
+    # Dateien und Aktionen: Was bleibt, behält seine Nummer – und eine Datei damit ihre Fassungen
+    if before and before["system_id"] != system_id:     # auf einem anderen System ist es eine andere Datei
+        conn.execute("DELETE FROM app_files WHERE app_id=?", (app_id,))
+    have = {r["path"] for r in db.all_(conn, "SELECT path FROM app_files WHERE app_id=?", (app_id,))}
+    for path in have - set(files):
+        conn.execute("DELETE FROM app_files WHERE app_id=? AND path=?", (app_id, path))
+    for path in files:
+        if path not in have:
+            conn.execute("INSERT INTO app_files (app_id, path) VALUES (?,?)", (app_id, path))
+    conn.execute("DELETE FROM app_actions WHERE app_id=?", (app_id,))
+    conn.executemany("INSERT INTO app_actions (app_id, name, label) VALUES (?,?,?)", [(app_id, name, label) for name, label in actions])
     return app_id
+
+
+def parse_files(text):
+    """Die Dateien einer Anwendung aus dem Formular: je Zeile ein ganzer Pfad. Wirft ``Invalid``."""
+    found = []
+    for line in str(text or "").splitlines():
+        path = line.strip()
+        if not path or path in found:
+            continue
+        if not ssh.FILE.fullmatch(path) or len(path) > PATH_MAX:
+            raise Invalid("app.err_file", path=path[:80])
+        found.append(path)
+    if len(found) > EXTRAS_MAX:
+        raise Invalid("app.err_many", n=EXTRAS_MAX)
+    return found
+
+
+def parse_actions(text):
+    """Die Aktionen einer Anwendung aus dem Formular: je Zeile «name» oder «name | Bezeichnung» -> [(name, label)]."""
+    found = {}
+    for line in str(text or "").splitlines():
+        name, _, label = (part.strip() for part in line.partition("|"))
+        if not name and not label:
+            continue
+        if not ssh.ACTION.fullmatch(name) or name in found:
+            raise Invalid("app.err_action", name=name[:40])
+        found[name] = " ".join(label.split())[:LABEL_MAX] or name
+    if len(found) > EXTRAS_MAX:
+        raise Invalid("app.err_many", n=EXTRAS_MAX)
+    return list(found.items())
+
+
+def files(conn, app_id):
+    """Die Dateien einer Anwendung, je mit der Zahl ihrer Fassungen und wann die jüngste entstand."""
+    return db.all_(conn, "SELECT f.*, (SELECT COUNT(*) FROM app_file_versions v WHERE v.file_id=f.id) AS versions, "
+                         "(SELECT MAX(created_at) FROM app_file_versions v WHERE v.file_id=f.id) AS last_at "
+                         "FROM app_files f WHERE f.app_id=? ORDER BY f.path", (app_id,))
+
+
+def actions(conn, app_id):
+    return db.all_(conn, "SELECT * FROM app_actions WHERE app_id=? ORDER BY id", (app_id,))
+
+
+def releases(conn, system_id):
+    """Was der Server freigegeben hat, wie zuletzt gelesen: {"checked_at", "error", "lists", "files", "actions"}.
+    ``lists`` nennt je Liste 'ok', 'fehlt' oder 'unsicher'; ``actions`` ist Name -> Befehl."""
+    row = db.one(conn, "SELECT * FROM app_releases WHERE system_id=?", (system_id,))
+    data = json.loads(row["data"] or "{}") if row else {}
+    return {"checked_at": row["checked_at"] if row else None, "error": row["error"] if row else "",
+            "lists": data.get("lists", {}), "files": data.get("files", []), "actions": data.get("actions", {})}
+
+
+def parse_releases(text):
+    """Ausgabe des Auftrags «freigaben» -> {"lists": …, "files": […], "actions": {Name: Befehl}}."""
+    lines = [line.rstrip("\r") for line in (text or "").splitlines()]
+    head = hosts.HEAD.fullmatch(lines[0].strip()) if lines else None
+    if not head or head.group(2) != "freigaben" or "[ende]" not in lines:
+        raise ssh.SshError("Die Antwort des Servers ist unvollständig.", "script")
+    found, section = {"lists": {}, "files": [], "actions": {}}, ""
+    for line in lines[1:]:
+        if line in ("[listen]", "[dateien]", "[aktionen]"):
+            section = line
+        elif line == "[ende]":
+            break
+        elif section == "[dateien]" and ssh.FILE.fullmatch(line):
+            found["files"].append(line)
+        elif section in ("[listen]", "[aktionen]") and "=" in line:
+            key, _, value = line.partition("=")
+            if section == "[listen]":
+                found["lists"][key] = value
+            elif ssh.ACTION.fullmatch(key):
+                found["actions"][key] = value[:500]
+    return found
+
+
+def _read_releases(system_id):
+    """Fragt den Server, was er freigegeben hat, und hält es fest – nur, wenn eine Anwendung dort Dateien oder Aktionen hat
+    und der Server den Auftrag kennt."""
+    with db.get() as conn:
+        wanted = conn.execute("SELECT EXISTS (SELECT 1 FROM app_files f JOIN apps a ON a.id=f.app_id WHERE a.system_id=?) OR "
+                              "EXISTS (SELECT 1 FROM app_actions c JOIN apps a ON a.id=c.app_id WHERE a.system_id=?)", (system_id, system_id)).fetchone()[0]
+        host = hosts.state(conn, system_id)
+    if not wanted or not host or not host["read"] or host["data"].get("script", 1) < hosts.RELEASES_SINCE:
+        return
+    data, error = {}, ""
+    try:
+        data = parse_releases(_ssh(system_id, "freigaben", None))
+    except ssh.SshError as exc:
+        error = "{}{}".format("[{}] ".format(exc.cause) if exc.cause else "", exc)[:300]
+    with db.get() as conn:
+        if conn.execute("SELECT 1 FROM systems WHERE id=?", (system_id,)).fetchone():
+            conn.execute("INSERT INTO app_releases (system_id, data, error) VALUES (?,?,?) ON CONFLICT(system_id) DO UPDATE SET "
+                         "checked_at=datetime('now'), data=excluded.data, error=excluded.error", (system_id, json.dumps(data), error))
 
 
 def delete(conn, app_id):
@@ -173,7 +280,7 @@ def check_http(url, expect_text="", verify=True):
     return found
 
 
-def _ssh(system_id, verb, arg, timeout=ssh.TIMEOUT):
+def _ssh(system_id, verb, arg, timeout=ssh.TIMEOUT, data=None):
     """Ein Auftrag an das Programm auf dem Server; gibt die rohe Antwort zurück. Wirft ``ssh.SshError``."""
     with db.get() as conn:
         access = systems.accesses(conn, system_id).get("ssh")
@@ -184,7 +291,7 @@ def _ssh(system_id, verb, arg, timeout=ssh.TIMEOUT):
             private = ssh.keypair(conn)[0]
         except vault.VaultError as exc:
             raise ssh.SshError(str(exc))
-    return ssh.run(access, private, verb, arg, timeout=timeout)
+    return ssh.run(access, private, verb, arg, timeout=timeout, data=data)
 
 
 def poll_system(system_id):
@@ -220,6 +327,7 @@ def poll_system(system_id):
                     values["app:{}:mem".format(row["id"])] = round(unit["memory"] / 1024, 1)        # MiB
                 _evaluate(conn, get(conn, row["id"]))
             metrics.store(conn, system_id, values)
+        _read_releases(system_id)
         return len(rows)
     finally:
         with _lock:

@@ -23,6 +23,13 @@
     <label class="check"><input type="checkbox" name="verify" value="1"{{ ' checked' if v.verify in (1, '1') }}> {{ t('app.verify') }}</label>
   </div>
   <label>{{ t('sys.note') }}<textarea name="note" rows="2" maxlength="2000">{{ v.note or '' }}</textarea></label>
+  <div class="row">
+    <label>{{ t('app.files') }}<textarea class="mono" name="files" rows="3" placeholder="/etc/beispiel/beispiel.conf" autocapitalize="none" spellcheck="false">
+{{ v.files or '' }}</textarea></label>
+    <label>{{ t('app.customs') }}<textarea class="mono" name="actions" rows="3" placeholder="cache-leeren | Zwischenspeicher leeren" autocapitalize="none" spellcheck="false">
+{{ v.actions or '' }}</textarea></label>
+  </div>
+  <p class="hint">{{ t('app.extras_hint') }}</p>
   <div class="actions">
     <a class="btn" href="/anwendungen{{ '/' ~ edit.id if edit }}">{{ t('users.cancel') }}</a>
     <button class="btn primary">{{ t('account.save') }}</button>

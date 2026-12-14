@@ -32,15 +32,23 @@ ALIAS = "maschinist-ziel"       # unter diesem Namen steht der Schlüssel des Se
 # dazu erkannt wird (None: der Auftrag hat keine).
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:-]{0,99}")         # der Name eines Pakets, wie ihn auch die Programme auf dem Server prüfen
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service")     # der Name eines Dienstes von systemd
-VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None,
+# Der Name einer Datei: ein ganzer Pfad ohne Leerzeichen, ohne «.» und «..» als Teil; der Name einer Aktion
+FILE = re.compile(r"(?:/(?![.]{1,2}(?:[/ ]|$))[A-Za-z0-9._@+,-]+){1,60}")
+ACTION = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None, "freigaben": None,
          "einspielen": re.compile(r"alles|sicherheit|voll|aufraeumen"), "stand": re.compile(r"[0-9]{1,12}"),
          "sperren": PACKAGE, "entsperren": PACKAGE, "dienst": UNIT,
          # Anwendungen: Zustand von bis zu zwanzig Diensten lesen; einen freigegebenen Dienst schalten; sein Protokoll lesen
          "dienste": re.compile(r"{0}( {0}){{0,19}}".format(UNIT.pattern)),
          "app": re.compile(r"(start|stop|restart|reload) " + UNIT.pattern),
-         "protokoll": re.compile(UNIT.pattern + r"( [0-9]{1,3})?")}
+         "protokoll": re.compile(UNIT.pattern + r"( [0-9]{1,3})?"),
+         # eine freigegebene Datei lesen oder – mit der Prüfsumme der Fassung, die ersetzt wird – neu schreiben; eine Aktion auslösen
+         "datei": re.compile("lesen " + FILE.pattern + "|schreiben " + FILE.pattern + " [0-9a-f]{64}"),
+         "aktion": ACTION}
 LOCKED, BUSY = 65, 75           # Rückgaben des Programms auf dem Server: nicht freigegeben; es läuft gerade ein Update
-UNLISTED = 67                   # der Dienst steht auf dem Server nicht in der Liste der freigegebenen Dienste
+UNLISTED = 67                   # der Dienst, die Datei oder die Aktion steht auf dem Server nicht in der Liste der Freigaben
+CHANGED, NOFILE = 68, 72        # die Datei hat sich inzwischen geändert; es gibt sie nicht als gewöhnliche Datei (oder sie ist zu gross)
+CODES = {BUSY: "busy", UNLISTED: "unlisted", CHANGED: "changed", NOFILE: "nofile"}
 PREFERRED = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "ssh-rsa")
 KEY_LINE = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512)) ([A-Za-z0-9+/]{40,}={0,2})")
 
@@ -181,11 +189,12 @@ def reason(text, limit=300):
     return " ".join(lines[-2:])[-limit:]
 
 
-def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False):
+def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False, data=None):
     """Lässt auf dem Server das Programm von Maschinist laufen und gibt seine Ausgabe zurück. Wirft ``SshError`` –
     mit ``cause`` 'locked', wenn der Server den Auftrag nicht freigegeben hat, und 'busy', wenn dort gerade ein Update
     läuft. ``lossless``: Die Ausgabe eines Updates kommt in Stücken, die mitten in einem Zeichen enden können; so
-    gelesen, lassen sich die Stücke später wieder zu ganzen Zeichen fügen (``whole``)."""
+    gelesen, lassen sich die Stücke später wieder zu ganzen Zeichen fügen (``whole``). ``data``: Bytes für die
+    Standardeingabe des Programms – so kommt der Inhalt einer Datei auf den Server, nie über die Befehlszeile."""
     wanted = VERBS.get(verb, False)
     if wanted is False or (wanted is None) != (arg is None) or (wanted is not None and not wanted.fullmatch(str(arg))):
         raise SshError("Diesen Auftrag gibt es nicht.")
@@ -201,7 +210,7 @@ def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False):
         hosts_file = _private_file(folder, "server", "{} {}\n".format(ALIAS, host_key))
         try:
             out = subprocess.run(command_line(access, key_file, hosts_file, verb, None if arg is None else str(arg)), env=_env(),
-                                 capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                                 capture_output=True, timeout=timeout, **({"stdin": subprocess.DEVNULL} if data is None else {"input": data}))
         except subprocess.TimeoutExpired:
             raise SshError("ssh ist nach {} Sekunden nicht fertig geworden.".format(timeout), "silent")
         except OSError as exc:
@@ -216,7 +225,7 @@ def run(access, private_key, verb, arg=None, timeout=TIMEOUT, lossless=False):
         elif out.returncode == LOCKED or "sudo:" in stderr:
             cause = "locked"
         else:
-            cause = "busy" if out.returncode == BUSY else "unlisted" if out.returncode == UNLISTED else "script"
+            cause = CODES.get(out.returncode, "script")
         raise SshError(said, cause, out.returncode)
     return stdout
 

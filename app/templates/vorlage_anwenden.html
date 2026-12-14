@@ -16,6 +16,8 @@
     <span>{{ t('app.url') }}</span><b class="mono">{{ tpl.url or '–' }}</b>
     {% if tpl.expect_text %}<span>{{ t('app.expect_text') }}</span><b>{{ tpl.expect_text }}</b>{% endif %}
     {% if tpl.url %}<span>{{ t('app.cert') }}</span><b>{{ t('tpl.verify_yes') if tpl.verify else t('tpl.verify_no') }}</b>{% endif %}
+    {% if tpl.files %}<span>{{ t('app.files') }}</span><b class="mono wrap">{% for f in tpl.files %}{{ f }}{% if not loop.last %}<br>{% endif %}{% endfor %}</b>{% endif %}
+    {% if tpl.actions %}<span>{{ t('app.customs') }}</span><b>{% for a in tpl.actions %}{{ a.label }} <span class="sub mono">{{ a.name }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</b>{% endif %}
   </div>
   <p class="hint">{{ t('tpl.contains_hint') }}</p>
 </div>

@@ -39,6 +39,8 @@ FULL_SINCE = 2                  # ab dieser Fassung kennt maschinist-pflegen den
 CLEAN_SINCE = 3                 # ab dieser räumt es nach jedem Lauf auf und kann Pakete sperren
 RESTART_SINCE = 4               # ab dieser startet es fehlgeschlagene Dienste neu
 APPS_SINCE = 5                  # ab dieser schaltet es freigegebene Dienste und liest ihr Protokoll
+FILES_SINCE = 6                 # ab dieser liest und schreibt es freigegebene Dateien und löst Aktionen aus
+RELEASES_SINCE = 9              # ab dieser Fassung nennt maschinist-lesen, welche Dateien und Aktionen freigegeben sind
 
 
 # --------------------------------------------------------------------------- #
@@ -302,6 +304,7 @@ def _shape(row, limits=None):
     pflegen = int(data.get("os", {}).get("pflegen") or 0) if data else 0
     row["can_update"], row["can_full"], row["can_clean"] = pflegen >= 1, pflegen >= FULL_SINCE, pflegen >= CLEAN_SINCE
     row["can_restart"], row["can_apps"] = pflegen >= RESTART_SINCE, pflegen >= APPS_SINCE
+    row["can_files"] = pflegen >= FILES_SINCE and bool(data) and data.get("script", 1) >= RELEASES_SINCE
     row["pflegen_old"] = 1 <= pflegen < PFLEGEN_VERSION
     row["stale"] = bool(row["checked_at"]) and row["age"] is not None and row["age"] > max(config.SSH_SECONDS, 60) * STALE
     row["reasons"] = []

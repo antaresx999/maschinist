@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1), das Überwachen und Schalten von Anwendungen (E11, Teil 1) und Vorlagen dafür (E12). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1), das Überwachen und Schalten von Anwendungen, ihre Konfigurationsdateien und eigene Aktionen (E11) und Vorlagen dafür (E12). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -206,11 +206,21 @@ Antwortzeit, Gültigkeit des Zertifikats); stimmt etwas nicht, entsteht eine St�
   `/etc/maschinist/dienste` ein, je Zeile einen. Was dort nicht steht, fasst das Programm auf dem Server nicht an.
   Lesen geht ohne Freigabe.
 - **Rechte:** Anlegen dürfen nur Administratoren; schalten und das Protokoll lesen verlangt Schreibrecht am Modul.
+- **Konfigurationsdateien:** Administratoren lesen und bearbeiten die Dateien einer Anwendung im Browser. Vor dem
+  Schreiben zeigt Maschinist den Unterschied zur Fassung auf dem Server; geschrieben wird nur, wenn die Datei dort
+  noch so ist, wie sie gelesen wurde. Maschinist behält die letzten 30 Fassungen (verschlüsselt) und kann jede
+  zurückschreiben. Auf Wunsch startet es danach den Dienst neu – kommt er nicht hoch, spielt es die bisherige Fassung
+  zurück.
+- **Eigene Aktionen:** Knöpfe für Befehle, die der Server festlegt – etwa «Zwischenspeicher leeren». Maschinist nennt
+  dem Server nur den Namen der Aktion.
+- **Auch hier bestimmt der Server:** Dateien stehen in `/etc/maschinist/dateien` (je Zeile ein ganzer Pfad), Aktionen
+  in `/etc/maschinist/aktionen` (je Zeile ein Name und der Befehl dazu). Beide Listen gehören root; was nicht darin
+  steht, liest, schreibt und startet das Programm auf dem Server nicht.
 - **Vorlagen:** Eine Vorlage beschreibt eine Anwendung einmal – Dienst, Adresse, erwarteter Text – mit Platzhaltern
   wie `{adresse}` oder `{port}`. Beim Anwenden wählt man das System und füllt die Parameter aus. Vorlagen lassen sich
   aus einer eingerichteten Anwendung speichern und als Datei (JSON) aus- und einlesen; einige allgemeine liegen bei
-  (systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker). Befehle enthält eine
-  Vorlage nicht.
+  (systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker). Eine Vorlage nennt auch
+  Dateien und die Namen von Aktionen; Befehle enthält sie nicht.
 
 ## Störungen und Meldungen
 

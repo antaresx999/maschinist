@@ -78,6 +78,59 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
 </div>
 {% endif %}
 
+{% if is_admin and (files or actions) %}
+{% set missing_files = files|rejectattr('path', 'in', rel.files)|list %}
+{% set missing_actions = actions|rejectattr('name', 'in', rel.actions)|list %}
+<div class="cards two">
+  {% if files %}
+  <div class="card" id="dateien">
+    <h2>{{ t('app.files') }}</h2>
+    <table class="plain">
+      {% for f in files %}
+      <tr>
+        <td class="mono wrap">{% if can_files and f.path in rel.files %}<a href="/anwendungen/{{ entry.id }}/datei/{{ f.id }}">{{ f.path }}</a>{% else %}{{ f.path }}{% endif %}</td>
+        <td class="row-actions">{% if not can_files %}<span class="tag grey">–</span>{% elif f.path in rel.files %}<span class="sub">{{ t('app.file_n_versions', n=f.versions) }}</span>{% else %}<span class="tag level-warning">{{ t('app.not_released_short') }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+  {% if actions %}
+  <div class="card" id="aktionen">
+    <h2>{{ t('app.customs') }}</h2>
+    <table class="plain">
+      {% for a in actions %}
+      <tr>
+        <td><b>{{ a.label }}</b><br><span class="sub mono wrap">{{ rel.actions[a.name] if a.name in rel.actions else a.name }}</span></td>
+        <td class="row-actions">{% if can_files and a.name in rel.actions %}<a class="btn sm" href="/anwendungen/{{ entry.id }}/aktion/{{ a.id }}">{{ t('app.custom_run') }}</a>{% elif can_files %}<span class="tag level-warning">{{ t('app.not_released_short') }}</span>{% else %}<span class="tag grey">–</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% if not entry.has_ssh %}<p class="notice warn">{{ t('app.cause_noaccess') }}</p>
+{% elif not can_update %}<p class="hint">{{ t('app.cause_locked') }} {{ t('app.locked_hint') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>
+{% elif not can_files %}<p class="hint">{{ t('app.files_old') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>
+{% else %}
+{% if rel.error %}<p class="notice warn">{{ t('app.releases_unread') }} {{ rel.error }}</p>{% endif %}
+{% if rel.lists.dateien == 'unsicher' or rel.lists.aktionen == 'unsicher' %}<p class="notice warn">{{ t('app.list_unsafe') }}</p>{% endif %}
+{% if rel.checked_at and (missing_files or missing_actions) %}
+<div class="card steps">
+  <h2>{{ t('app.release2_title') }}</h2>
+  <p>{{ t('app.release2_text') }}</p>
+  <pre class="log wrap">install -d -m 755 /etc/maschinist
+{% if missing_files %}{% for f in missing_files %}echo '{{ f.path }}' &gt;&gt; /etc/maschinist/dateien
+{% endfor %}chown root:root /etc/maschinist/dateien && chmod 644 /etc/maschinist/dateien
+{% endif %}{% if missing_actions %}{% for a in missing_actions %}echo '{{ a.name }} /pfad/zum/befehl' &gt;&gt; /etc/maschinist/aktionen
+{% endfor %}chown root:root /etc/maschinist/aktionen && chmod 644 /etc/maschinist/aktionen
+{% endif %}</pre>
+  <p class="hint">{{ t('app.release2_hint') }}</p>
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+
 {% if known %}
 <div class="card">
   <div class="card-head">

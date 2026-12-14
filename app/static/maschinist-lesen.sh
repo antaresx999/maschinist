@@ -12,6 +12,8 @@
 #             dazu die gesperrten Pakete (apt-mark hold) und die, die niemand mehr braucht (nur durchgerechnet)
 #   dienste <Dienst> [<Dienst> …]   Zustand der genannten Dienste (höchstens 20), wie systemd ihn nennt, und ob der
 #             Server den Dienst für Maschinist freigegeben hat
+#   freigaben  welche Dateien und welche Aktionen der Server für Maschinist freigegeben hat: die Listen
+#             /etc/maschinist/dateien und /etc/maschinist/aktionen, soweit sie root gehören
 #
 # Aufträge, die etwas ändern – nur, wenn der Server sie eigens freigibt (sudo-Regel für maschinist-pflegen):
 #   listen                         Paketlisten neu laden
@@ -20,6 +22,10 @@
 #   dienst <Name>.service          einen fehlgeschlagenen Dienst neu starten
 #   app start|stop|restart|reload <Dienst>   einen Dienst schalten – nur Dienste, die in /etc/maschinist/dienste stehen
 #   protokoll <Dienst> [<Zeilen>]  die letzten Zeilen seines Protokolls (journal) – nur für dieselben Dienste
+#   datei lesen <Pfad>             eine Datei lesen – nur Dateien, die in /etc/maschinist/dateien stehen
+#   datei schreiben <Pfad> <Prüfsumme>   sie neu schreiben; der Inhalt kommt über die Standardeingabe (base64), und
+#                                  geschrieben wird nur, wenn die Datei noch die genannte Prüfsumme (SHA-256) hat
+#   aktion <Name>                  eine Aktion auslösen – den Befehl dazu legt der Server in /etc/maschinist/aktionen fest
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -28,13 +34,15 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=8
+VERSION=9
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
 PFLEGEN=/usr/local/sbin/maschinist-pflegen
 
 LISTE=/etc/maschinist/dienste        # die Dienste, die der Administrator dieses Servers für Maschinist freigibt: je Zeile einer
+DATEIEN=/etc/maschinist/dateien      # die Dateien, die Maschinist lesen und schreiben darf: je Zeile ein ganzer Pfad
+AKTIONEN=/etc/maschinist/aktionen    # die Aktionen, die Maschinist auslösen darf: je Zeile ein Name und der Befehl dazu
 
 deny() {
     echo "maschinist-lesen: Dieser Auftrag ist nicht erlaubt." >&2
@@ -48,6 +56,25 @@ dienstname() {
     [ "${#1}" -le 200 ]
 }
 
+# Der Name einer Datei: ein ganzer Pfad aus Buchstaben, Ziffern und . _ @ + , - ohne «.» und «..» als Teil und ohne
+# Leerzeichen – so lässt er sich nicht missverstehen, weder hier noch in einer Liste.
+dateiname() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$1" in *[!A-Za-z0-9._@+,/-]*|*//*|*/|*/./*|*/../*|*/.|*/..) return 1 ;; esac
+    [ "${#1}" -le 400 ]
+}
+
+# Der Name einer Aktion: Kleinbuchstaben, Ziffern, _ und -, beginnt mit einem Buchstaben
+aktionsname() {
+    case "$1" in ''|[!a-z]*|*[!a-z0-9_-]*) return 1 ;; esac
+    [ "${#1}" -le 32 ]
+}
+
+# Eine Liste des Servers zählt nur, wenn sie root gehört und sonst niemand sie ändern kann.
+sicher() {
+    [ -f "$1" ] && [ -z "$(find "$1" -maxdepth 0 \( ! -user root -o -perm /022 \) 2>/dev/null)" ]
+}
+
 # Was ssh verlangt, gilt – in Wörter geteilt, ohne dass die Shell darin etwas auflöst.
 set -f
 if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
@@ -59,7 +86,7 @@ verb=$1
 arg=${2:-}
 pflegen=
 case "$#:$verb:$arg" in
-    1:lesen:|1:updates:) ;;
+    1:lesen:|1:updates:|1:freigaben:) ;;
     1:listen:|1:neustart:) pflegen=1 ;;
     2:einspielen:alles|2:einspielen:sicherheit|2:einspielen:voll|2:einspielen:aufraeumen) pflegen=1 ;;
     2:sperren:*|2:entsperren:*)       # der Name eines Pakets: Kleinbuchstaben, Ziffern und + . : - (beginnt nicht damit)
@@ -90,6 +117,17 @@ case "$#:$verb:$arg" in
     2:stand:*)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny
+        pflegen=1 ;;
+    3:datei:lesen)
+        dateiname "$3" || deny
+        pflegen=1 ;;
+    4:datei:schreiben)
+        dateiname "$3" || deny
+        case "$4" in *[!0-9a-f]*) deny ;; esac
+        [ "${#4}" -eq 64 ] || deny
+        pflegen=1 ;;
+    2:aktion:*)
+        aktionsname "$arg" || deny
         pflegen=1 ;;
     *) deny ;;
 esac
@@ -172,6 +210,29 @@ if [ "$verb" = "dienste" ]; then
             -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestamp,UnitFileState,CanReload,Description 2>/dev/null ||
             systemctl show "$unit" -p LoadState,ActiveState,SubState,Result,MainPID,MemoryCurrent,CPUUsageNSec,NRestarts,UnitFileState,CanReload,Description 2>/dev/null
     done
+fi
+
+# Was der Server für Maschinist freigegeben hat. Eine Liste, die nicht root gehört oder die andere ändern können,
+# zählt nicht – so hält es auch das Programm, das danach handelt. Die Befehle der Aktionen stehen dabei, damit in
+# Maschinist zu sehen ist, was ein Knopf auslöst; ändern lassen sie sich nur hier auf dem Server.
+if [ "$verb" = "freigaben" ]; then
+    echo "[listen]"
+    for name in dateien aktionen; do
+        liste=/etc/maschinist/$name
+        if [ ! -e "$liste" ]; then echo "$name=fehlt"
+        elif sicher "$liste" && [ -r "$liste" ]; then echo "$name=ok"
+        else echo "$name=unsicher"; fi
+    done
+    echo "[dateien]"
+    if sicher "$DATEIEN" && [ -r "$DATEIEN" ]; then
+        while IFS= read -r zeile || [ -n "$zeile" ]; do
+            if dateiname "$zeile"; then echo "$zeile"; fi
+        done < "$DATEIEN" | head -n 200
+    fi
+    echo "[aktionen]"
+    if sicher "$AKTIONEN" && [ -r "$AKTIONEN" ]; then
+        awk '$1 ~ /^[a-z][a-z0-9_-]*$/ && length($1) <= 32 && NF >= 2 { name = $1; sub(/^[ \t]*[^ \t]+[ \t]+/, ""); print name "=" $0 }' "$AKTIONEN" | head -n 100
+    fi
 fi
 
 if [ "$verb" = "updates" ]; then

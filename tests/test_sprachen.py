@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import apps, audit, hosts, i18n, ipmi, metrics, modules, nas, notify, plans, snmp, ssh, systems, tasks, updates, watch
+from app import appfiles, apps, audit, hosts, i18n, ipmi, metrics, modules, nas, notify, plans, snmp, ssh, systems, tasks, updates, watch
 from app.main import app
 
 from .conftest import csrf_of, login
@@ -50,7 +50,8 @@ def test_jeder_verwendete_text_ist_vorhanden():
     used |= {"nas.raid_{}".format(n) for n in nas.RAID_NAMED} | {"nas.reason_" + r for r in ("system", "power", "fan", "cpu_fan", "pool", "disk", "volume")} | {"nas.kind_pool", "nas.kind_volume"}
     used |= {"app.level_" + k for k in ("ok", "warning", "critical", "pending", "unknown")} | {"app.metric_ms", "app.metric_mem"}
     used |= {"app.act_" + a for a in apps.ACTIONS} | {"app.act_text_" + a for a in apps.ACTIONS} | {"app.done_" + a for a in apps.ACTIONS}
-    used |= {"app.cause_" + c for c in ("unlisted", "locked", "noaccess")}
+    used |= {"app.cause_" + c for c in ("unlisted", "unlisted_file", "unlisted_action", "locked", "noaccess", "changed")}
+    used |= {"app.file_origin_" + o for o in appfiles.ORIGINS}
     used |= {"plan.mode_" + m for m in plans.MODES} | {"plan.notify_" + n for n in plans.NOTIFY} | {"plan.day_{}".format(d) for d in range(7)}
     used |= {"host.sum_" + k for k in ("systems", "trouble", "down", "updates", "reboot")} | {"mod.systeme.name"} if hosts else set()
     used |= {"sys.protocol_ipmi", "sys.protocol_redfish"} | {"sys.privilege_" + p.lower() for p in ipmi.PRIVILEGES} | {"ipmi.range_" + r for r in metrics.RANGES}

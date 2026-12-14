@@ -44,10 +44,22 @@ def _from_form(form):
     data["params"] = [{part: str(form.get("p_{}_{}".format(part, i)) or "") for part in ("key", "label", "default", "hint")}
                       for i in range(apptemplates.PARAMS_MAX)]
     data["params"] = [p for p in data["params"] if p["key"].strip()]
+    data["files"], data["actions"] = str(form.get("files") or ""), str(form.get("actions") or "")
     return data
 
 
+def _lines(values):
+    """Dateien und Aktionen fürs Formular: als Zeilen – so, wie sie auch im Formular einer Anwendung stehen."""
+    files, actions = values.get("files") or "", values.get("actions") or ""
+    if isinstance(files, list):
+        files = "\n".join(files)
+    if isinstance(actions, list):
+        actions = "\n".join(a["name"] if a["label"] == a["name"] else "{} | {}".format(a["name"], a["label"]) for a in actions)
+    return dict(values, files=files, actions=actions)
+
+
 def _form(request, template, values, error=None, status=200):
+    values = _lines(values)
     return render(request, "vorlage_form.html", {"edit": template, "v": values, "rows": _rows(values), "error": error,
                                                  "builtin": apptemplates.BUILTIN}, status=status)
 

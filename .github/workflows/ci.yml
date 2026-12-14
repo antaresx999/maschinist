@@ -160,6 +160,71 @@ jobs:
           sudo chmod 666 /etc/maschinist/dienste
           test "$(code 'app start maschinist-probe.service')" = 67
           sudo chmod 644 /etc/maschinist/dienste
+      - name: Datei einer Anwendung lesen und schreiben, Aktion auslösen
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          code() { set +e; ask "$1" > /dev/null 2>&1 < /dev/null; echo $?; set -e; }
+          probe=/etc/maschinist-probe/probe.conf
+          sudo install -d -m 750 /etc/maschinist-probe
+          printf 'port = 8080\npasswort = erfunden\n' | sudo tee $probe > /dev/null
+          sudo chown daemon:daemon $probe && sudo chmod 640 $probe
+          sudo ln -s /etc/shadow /etc/maschinist-probe/verweis.conf
+          # noch nichts freigegeben: Die Listen fehlen
+          ask freigaben | tee frei0.txt
+          grep -qx 'dateien=fehlt' frei0.txt && grep -qx 'aktionen=fehlt' frei0.txt
+          test "$(code "datei lesen $probe")" = 67
+          test "$(code 'aktion probe-zeit')" = 67
+          # der Administrator des Servers gibt drei Dateien und drei Aktionen frei
+          printf '%s\n' $probe /etc/maschinist-probe/verweis.conf /etc/maschinist-probe/fehlt.conf 'kein pfad' | sudo tee /etc/maschinist/dateien > /dev/null
+          printf '%s\n' '# Aktionen dieses Servers' 'probe-zeit date +%Y' 'probe-fehler sh -c "echo schief >&2; exit 3"' 'probe-wer   id -un' \
+              | sudo tee /etc/maschinist/aktionen > /dev/null
+          sudo chown root:root /etc/maschinist/dateien /etc/maschinist/aktionen && sudo chmod 644 /etc/maschinist/dateien /etc/maschinist/aktionen
+          ask freigaben | tee frei.txt
+          grep -qx 'dateien=ok' frei.txt && grep -qx 'aktionen=ok' frei.txt
+          grep -qx "$probe" frei.txt && grep -qx 'probe-zeit=date +%Y' frei.txt && grep -qx 'probe-wer=id -un' frei.txt
+          test "$(grep -c 'kein pfad' frei.txt)" = 0
+          # lesen: Inhalt, Prüfsumme, Besitzer und Rechte
+          ask "datei lesen $probe" | tee datei1.txt
+          grep -qx 'rueckgabe=0' datei1.txt && grep -qx 'besitzer=daemon:daemon' datei1.txt && grep -qx 'rechte=640' datei1.txt
+          alt=$(sed -n 's/^sha256=//p' datei1.txt)
+          test "$alt" = "$(sudo sha256sum < $probe | cut -d ' ' -f 1)"
+          # ein Verweis und eine Datei, die es nicht gibt: abgewiesen, auch wenn sie in der Liste stehen; anderes ohnehin
+          test "$(code 'datei lesen /etc/maschinist-probe/verweis.conf')" = 72
+          test "$(code 'datei lesen /etc/maschinist-probe/fehlt.conf')" = 72
+          test "$(code 'datei lesen /etc/shadow')" = 67
+          # schreiben: mit falscher Prüfsumme nichts – mit der richtigen ersetzt, Besitzer und Rechte bleiben
+          printf 'port = 9090\n' | base64 > neu.b64
+          set +e; ask "datei schreiben $probe $(printf '%064d' 0)" < neu.b64 > /dev/null 2>&1; rc=$?; set -e
+          test "$rc" = 68
+          sudo grep -qx 'port = 8080' $probe
+          ask "datei schreiben $probe $alt" < neu.b64 | tee datei2.txt
+          grep -qx 'rueckgabe=0' datei2.txt
+          test "$(sudo cat $probe)" = "port = 9090"
+          test "$(sudo stat -c '%U:%G %a' $probe)" = "daemon:daemon 640"
+          test -z "$(sudo find /etc/maschinist-probe -name '.maschinist.*')"
+          neu=$(sed -n 's/^sha256=//p' datei2.txt)
+          test "$neu" = "$(sudo sha256sum < $probe | cut -d ' ' -f 1)"
+          # was nicht lesbar ankommt, wird nicht geschrieben
+          set +e; echo '!!kein base64!!' | ask "datei schreiben $probe $neu" > /dev/null 2>&1; rc=$?; set -e
+          test "$rc" = 72
+          test "$(sudo cat $probe)" = "port = 9090"
+          ask "datei lesen $probe" > datei3.txt
+          # Aktionen: Den Befehl legt die Liste des Servers fest; er läuft als root
+          ask "aktion probe-zeit" < /dev/null | tee aktion1.txt
+          grep -qx 'rueckgabe=0' aktion1.txt && grep -qx "$(date +%Y)" aktion1.txt
+          ask "aktion probe-fehler" < /dev/null | tee aktion2.txt
+          grep -qx 'rueckgabe=3' aktion2.txt && grep -qx 'schief' aktion2.txt
+          ask "aktion probe-wer" < /dev/null | grep -qx 'root'
+          test "$(code 'aktion gibt-es-nicht')" = 67
+          test "$(code 'aktion Probe')" = 64
+          # eine Liste, die andere ändern könnten, zählt nicht
+          sudo chmod 666 /etc/maschinist/aktionen /etc/maschinist/dateien
+          test "$(code 'aktion probe-zeit')" = 67
+          test "$(code "datei lesen $probe")" = 67
+          ask freigaben | tee frei2.txt
+          grep -qx 'aktionen=unsicher' frei2.txt && grep -qx 'dateien=unsicher' frei2.txt
+          test "$(grep -c 'probe-zeit' frei2.txt)" = 0
+          sudo chmod 644 /etc/maschinist/aktionen /etc/maschinist/dateien
       - name: Paketlisten neu laden
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -282,6 +347,20 @@ jobs:
           assert updates.parse_reply(open("app1.txt", encoding="utf-8").read(), "app")[0] == {"rueckgabe": "0", "zustand": "active"}
           assert "maschinist-probe" in updates.parse_reply(open("protokoll.txt", encoding="utf-8", errors="replace").read(), "protokoll")[1]
           print("Dienst der Anwendung:", units)
+          import base64
+          from app import appfiles
+          rel = apps.parse_releases(open("frei.txt", encoding="utf-8").read())
+          assert rel["lists"] == {"dateien": "ok", "aktionen": "ok"} and len(rel["files"]) == 3, rel
+          assert rel["actions"] == {"probe-zeit": "date +%Y", "probe-fehler": 'sh -c "echo schief >&2; exit 3"', "probe-wer": "id -un"}, rel
+          assert apps.parse_releases(open("frei2.txt", encoding="utf-8").read()) == {"lists": {"dateien": "unsicher", "aktionen": "unsicher"}, "files": [], "actions": {}}
+          for name, text in (("datei1.txt", "port = 8080\npasswort = erfunden\n"), ("datei3.txt", "port = 9090\n")):
+              head, output = updates.parse_reply(open(name, encoding="utf-8").read(), "datei")
+              raw = base64.b64decode(output)
+              assert raw.decode("utf-8") == text and appfiles.sha256(raw) == head["sha256"] and int(head["groesse"]) == len(raw), (name, head)
+          head, output = updates.parse_reply(open("datei2.txt", encoding="utf-8").read(), "datei")
+          assert head["rueckgabe"] == "0" and head["sha256"] == appfiles.sha256(b"port = 9090\n") and output == "", head
+          assert updates.parse_reply(open("aktion2.txt", encoding="utf-8").read(), "aktion") == ({"rueckgabe": "3"}, "schief\n")
+          print("Freigaben des Servers:", rel)
           assert updates.parse_reply(open("dienst1.txt", encoding="utf-8").read(), "dienst")[0]["zustand"] == "failed"
           assert "== Aufräumen" in updates.parse_reply(open("putzen.txt", encoding="utf-8", errors="replace").read(), "stand")[1]
           print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",

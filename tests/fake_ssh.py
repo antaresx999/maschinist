@@ -29,9 +29,16 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_UNLISTED=1  der Server hat keinen Dienst zum Schalten freigegeben (sonst: «muster-app.service»)
   FAKE_SSH_APPFAIL=1   der Dienst der Anwendung kommt beim Starten nicht hoch
   FAKE_SSH_NORELOAD=1  der Dienst der Anwendung kann seine Einstellungen nicht neu laden
+  FAKE_SSH_LESEN=<n>   auf dem Server liegt noch diese ältere Fassung von «maschinist-lesen»: 8 kennt weder Freigaben
+                       noch Dateien und Aktionen
+  FAKE_SSH_NOFILES=1   der Server hat keine Datei und keine Aktion freigegeben (sonst: siehe FILES und ACTIONS)
+  FAKE_SSH_UNSAFE=1    die Listen der Freigaben gehören nicht root – sie zählen nicht
+  FAKE_SSH_ELSEWHERE=1 jemand hat die Datei auf dem Server geändert, seit Maschinist sie gelesen hat
+Steht in der Konfigurationsdatei der Anwendung das Wort «kaputt», kommt ihr Dienst beim Starten nicht hoch.
   FAKE_SSH_LOG=<Datei> schreibt jeden Aufruf in diese Datei
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -47,7 +54,7 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 8 lesen
+READ = """maschinist-lesen 9 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
@@ -79,7 +86,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 8 updates
+UPDATES = """maschinist-lesen 9 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -98,6 +105,12 @@ KEPT = "muster-werkzeug"        # das Paket, das apt zurückhält, wenn FAKE_SSH
 UNUSED = ("linux-image-muster-alt", "libmuster2")     # was niemand mehr braucht, wenn FAKE_SSH_UNUSED gesetzt ist
 DEFAULT = "192.0.2.21"          # die Adresse, unter der die Tests ihren einen Server anlegen
 PACKAGE_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789+.:-")
+APP_CONF = "/etc/muster-app/muster.conf"
+# Was der nachgestellte Server freigibt: Dateien (Pfad -> Inhalt; None: Die Datei gibt es nicht) und Aktionen
+FILES = {APP_CONF: "# Muster-Anwendung – Größe geprüft\nport = 8080\npasswort = erfunden-und-geheim\n".encode("utf-8"),
+         "/etc/muster-app/bild.bin": b"\x89PNG\x00\x01\x02",
+         "/etc/muster-app/fehlt.conf": None}
+ACTIONS = {"cache-leeren": "/usr/local/bin/muster-app cache --leeren=alles", "kaputt": "/bin/false", "lange-sache": "sleep 600"}
 
 
 # Die Ausgabe eines Update-Laufs, wie apt sie schreibt – erfunden. Der nachgestellte Server gibt sie in kleinen Stücken
@@ -205,10 +218,15 @@ def main():
         fail("{}@{}: Permission denied (publickey).".format(options.get("-l"), address))
     if os.environ.get("FAKE_SSH_NOSCRIPT"):
         fail("sh: 1: {}: not found".format(verb), 127)
-    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 5)        # die Fassung von «maschinist-pflegen» auf dem Server
+    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 6)        # die Fassung von «maschinist-pflegen» auf dem Server
+    script = int(os.environ.get("FAKE_SSH_LESEN") or 9)        # die Fassung von «maschinist-lesen»
+    if script != 9:
+        real_write = sys.stdout.write
+        sys.stdout.write = lambda text: real_write(text.replace("maschinist-lesen 9 ", "maschinist-lesen {} ".format(script), 1))
     allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit", "voll", "aufraeumen"),
                "stand": "zahl", "sperren": "paket", "entsperren": "paket", "dienst": "dienst", "dienste": "dienste", "app": "app",
-               "protokoll": "protokoll"}
+               "protokoll": "protokoll", "freigaben": None, "datei": "datei", "aktion": "aktion"}
+    path = r"(?:/(?![.]{1,2}(?:[/ ]|$))[A-Za-z0-9._@+,-]+)+"
     unit = r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service"
     want = allowed.get(verb, False)
     if want is False or (want is None) != (arg is None) or (want == "zahl" and not arg.isdigit()) or (isinstance(want, tuple) and arg not in want) \
@@ -217,7 +235,10 @@ def main():
             or (want == "dienste" and not re.fullmatch(r"{0}( {0}){{0,19}}".format(unit), arg)) \
             or (want == "app" and not re.fullmatch(r"(start|stop|restart|reload) " + unit, arg)) \
             or (want == "protokoll" and not re.fullmatch(unit + r"( [0-9]{1,4})?", arg)) \
-            or (os.environ.get("FAKE_SSH_OLD") and verb in ("dienste", "app", "protokoll")):
+            or (want == "datei" and not re.fullmatch("lesen " + path + "|schreiben " + path + " [0-9a-f]{64}", arg)) \
+            or (want == "aktion" and not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", arg)) \
+            or (script < 9 and verb in ("freigaben", "datei", "aktion")) \
+            or (os.environ.get("FAKE_SSH_OLD") and verb in ("dienste", "app", "protokoll", "freigaben", "datei", "aktion")):
         fail("maschinist-lesen: Dieser Auftrag ist nicht erlaubt.", 64)
     # was der nachgestellte Server sich merkt: seinen Update-Lauf und ob er seither neu gestartet wurde
     memory = os.environ.get("FAKE_SSH_STATE")
@@ -242,7 +263,7 @@ def main():
     released = [] if os.environ.get("FAKE_SSH_UNLISTED") else [APP_UNIT]
     stopped = state.get("stopped", [])
     if verb == "dienste":
-        out = ["maschinist-lesen 8 dienste"]
+        out = ["maschinist-lesen 9 dienste"]
         for name in arg.split(" "):
             out.append("[dienst {}]".format(name))
             out.append("frei={}".format(1 if name in released else 0))
@@ -258,10 +279,53 @@ def main():
                         "MemoryCurrent=[not set]", "CPUUsageNSec=[not set]", "NRestarts=0", "ActiveEnterTimestamp=", "UnitFileState=", "Description=" + name]
         sys.stdout.write("\n".join(out) + "\n[ende]\n")
         return
+    # Dateien und Aktionen: was freigegeben ist und was in den Dateien steht (geschriebene Fassungen merkt sich der Server)
+    nothing = bool(os.environ.get("FAKE_SSH_NOFILES") or os.environ.get("FAKE_SSH_UNSAFE"))
+    written = {name: base64.b64decode(text) for name, text in state.get("files", {}).items()}
+    content = {} if nothing else dict(FILES, **written)
+    if verb == "freigaben":
+        flag = "unsicher" if os.environ.get("FAKE_SSH_UNSAFE") else "fehlt" if nothing else "ok"
+        out = ["maschinist-lesen 9 freigaben", "[listen]", "dateien=" + flag, "aktionen=" + flag, "[dateien]"] + sorted(content)
+        out += ["[aktionen]"] + ([] if nothing else ["{}={}".format(name, command) for name, command in ACTIONS.items()])
+        sys.stdout.write("\n".join(out) + "\n[ende]\n")
+        return
+    if verb in ("datei", "aktion"):
+        if locked:
+            fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
+        if root < 6:
+            fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
+        head = "maschinist-lesen 9 {}\n".format(verb)
+    if verb == "aktion":
+        if nothing or arg not in ACTIONS:
+            fail("maschinist-pflegen: Die Aktion {} ist auf diesem Server nicht freigegeben (steht nicht in /etc/maschinist/aktionen).".format(arg), 67)
+        remember(ran=state.get("ran", []) + [arg])
+        code, said = {"cache-leeren": (0, "3 Einträge entfernt – Größe geprüft\n[ende]\nfertig"), "kaputt": (1, ""), "lange-sache": (124, "Terminated")}[arg]
+        sys.stdout.write(head + "rueckgabe={}\n[ausgabe]\n{}\n[ende]\n".format(code, said))
+        return
+    if verb == "datei":
+        words = arg.split(" ")
+        name = words[1]
+        if name not in content:
+            fail("maschinist-pflegen: Die Datei {} ist auf diesem Server nicht freigegeben (steht nicht in /etc/maschinist/dateien).".format(name), 67)
+        if content[name] is None:
+            fail("maschinist-pflegen: {} gibt es nicht als gewöhnliche Datei.".format(name), 72)
+        raw = content[name] + (b"# von Hand ergaenzt\n" if os.environ.get("FAKE_SSH_ELSEWHERE") and words[0] == "schreiben" else b"")
+        if words[0] == "lesen":
+            sys.stdout.write(head + "rueckgabe=0\ngroesse={}\nsha256={}\nbesitzer=muster:muster\nrechte=640\ngeaendert=1797000000\n[ausgabe]\n{}[ende]\n".format(
+                len(raw), hashlib.sha256(raw).hexdigest(), base64.encodebytes(raw).decode("ascii")))
+            return
+        if hashlib.sha256(raw).hexdigest() != words[2]:
+            fail("maschinist-pflegen: {} hat sich inzwischen geändert – nichts geschrieben.".format(name), 68)
+        new = base64.b64decode(sys.stdin.buffer.read())
+        if len(new) > 262144:
+            fail("maschinist-pflegen: Der neue Inhalt ist grösser als 256 KiB – nichts geschrieben.", 72)
+        remember(files=dict(state.get("files", {}), **{name: base64.b64encode(new).decode("ascii")}))
+        sys.stdout.write(head + "rueckgabe=0\ngroesse={}\nsha256={}\n[ende]\n".format(len(new), hashlib.sha256(new).hexdigest()))
+        return
     if verb in ("listen", "neustart", "einspielen", "stand", "sperren", "entsperren", "dienst", "app", "protokoll"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        head = "maschinist-lesen 8 {}\n".format(verb)
+        head = "maschinist-lesen 9 {}\n".format(verb)
         if (verb == "einspielen" and arg == "voll" and root < 2) or (root < 3 and (arg == "aufraeumen" or verb in ("sperren", "entsperren"))):
             fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
         if verb in ("app", "protokoll"):
@@ -276,7 +340,7 @@ def main():
                                  "lauscht auf Port 8080 – Größe geprüft\n[ende]\n")
                 return
             action = arg.split(" ")[0]
-            if action in ("start", "restart") and os.environ.get("FAKE_SSH_APPFAIL"):
+            if action in ("start", "restart") and (os.environ.get("FAKE_SSH_APPFAIL") or b"kaputt" in (written.get(APP_CONF) or b"")):
                 remember(stopped=sorted(set(stopped) | {name}), app_state="failed")
                 sys.stdout.write(head + "rueckgabe=1\nzustand=failed\n[ausgabe]\nJob for {} failed because the control process exited with "
                                  "error code.\n[ende]\n".format(name))
@@ -368,8 +432,8 @@ def main():
                            failed="muster-dienst.service\n" if bad and "muster-dienst.service" not in state.get("restarted", []) else "", reboot=1 if bad or (done and not rebooted) else 0,
                            uptime=60 if rebooted else 1040220, pflegen=0 if locked else root)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 8 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
-        text = text.replace("pflegen=5\n", "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
+        text = text.replace("maschinist-lesen 9 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("pflegen={}\n".format(root), "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]
     sys.stdout.write(text)

@@ -132,8 +132,8 @@ Maschinist hält die Schlüssel zu allen Servern. Darum gilt von der ersten Etap
 - **Fremde Schlüssel prüfen.** Beim Einrichten eines SSH-Zugangs zeigt Maschinist den Fingerabdruck des Servers;
   erst nach der Bestätigung wird er gemerkt. Ändert er sich später, verweigert Maschinist die Verbindung.
 - **Eigener Benutzer je Zugang.** Am BMC ein eigener Benutzer für Maschinist (Rolle «Operator» genügt für Lesen
-  und Schalten). Auf den Servern ein eigener Benutzer mit einer festen Liste erlaubter Befehle – oder Root, wenn
-  Konfigurationsdateien frei bearbeitet werden sollen (offene Frage 6).
+  und Schalten). Auf den Servern ein eigener Benutzer mit einer festen Liste erlaubter Befehle (Entscheid 13); welche
+  Dienste, Dateien und Aktionen Maschinist dort anfassen darf, bestimmt der Server in seinen Listen (Entscheide 19, 20).
 - **Nicht ins Internet.** Maschinist gehört ins interne Netz, die BMC in ein eigenes Verwaltungsnetz. IPMI 2.0
   verschlüsselt die Sitzung, hat aber bekannte Schwächen, die sich nicht wegkonfigurieren lassen.
 
@@ -445,8 +445,35 @@ Minute:
 - *Mitgeliefert:* beliebiger systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker – in
   vier Sprachen.
 
-Noch nicht gebaut: Konfigurationsdateien bearbeiten und eigene Aktionen (entschieden, Entscheid 20). Kommen sie, nimmt
-die Vorlage auch die Dateien und die Namen der Aktionen auf; die Datei einer Vorlage trägt dafür eine Fassung.
+**Gebaut (E11, Teil 2; Entscheid 20).** Konfigurationsdateien und eigene Aktionen, nur für Administratoren und nur,
+soweit der Server sie freigibt. Sein Administrator führt dafür zwei Listen, die root gehören:
+
+- `/etc/maschinist/dateien` – je Zeile der ganze Pfad einer Datei, die Maschinist lesen und schreiben darf;
+- `/etc/maschinist/aktionen` – je Zeile der Name einer Aktion und dahinter der Befehl. Maschinist nennt nur den Namen;
+  den Befehl kann es weder wählen noch ändern. Er läuft als root, höchstens 110 Sekunden.
+
+Eine Liste, die nicht root gehört oder die andere ändern können, zählt nicht. Was Maschinist damit tut:
+
+- *Freigaben lesen:* jede Minute, was der Server freigegeben hat – samt dem Befehl jeder Aktion, damit zu sehen ist,
+  was ein Knopf auslöst. Was eine Anwendung nennt, der Server aber nicht kennt, trägt «nicht freigegeben»; die Seite
+  zeigt die Zeilen, mit denen der Administrator des Servers es freigibt.
+- *Datei lesen:* gewöhnliche Textdateien bis 256 KiB; kein Verweis, auch nicht auf dem Weg dorthin. Das Lesen steht im
+  Protokoll – eine Konfigurationsdatei kann Passwörter enthalten.
+- *Datei schreiben:* in zwei Schritten – zuerst der Vergleich mit der Fassung auf dem Server, dann das Schreiben.
+  Geschrieben wird nur, wenn die Datei dort noch so ist, wie sie gelesen wurde (Prüfsumme); Besitzer und Rechte
+  bleiben, die neue Fassung ersetzt die alte in einem Zug. Der Inhalt reist über die Standardeingabe, nie über die
+  Befehlszeile.
+- *Fassungen:* Maschinist behält die letzten 30 Fassungen je Datei – vorgefundene, geschriebene, zurückgespielte –,
+  verschlüsselt mit dem Schlüssel des Tresors. Jede lässt sich ins Feld holen und nach dem Vergleich zurückschreiben.
+- *Rückweg:* Auf Wunsch startet Maschinist nach dem Schreiben den Dienst neu. Kommt er nicht hoch, spielt es die
+  bisherige Fassung zurück und startet ihn noch einmal.
+- *Aktionen:* Vor dem Auslösen zeigt die Seite den Befehl, wie der Server ihn zuletzt genannt hat; danach Rückgabe und
+  Ausgabe. Jede Aktion steht im Protokoll.
+- *Vorlagen* nehmen die Dateien (auch mit Platzhaltern) und die Namen der Aktionen auf; ihre Datei trägt dann die
+  Fassung 2.
+
+Nicht gebaut: einzelne Werte einer Datei als Formular, ein Prüfbefehl vor dem Neustart, verdeckte geheime Werte in der
+Anzeige (wer eine Datei ansehen darf, sieht sie ganz).
 
 **Überwachen.** Läuft der Dienst (systemd)? Antwortet die Adresse (HTTP: Status, erwarteter Text, Antwortzeit,
 Zertifikat)? Ist der Port offen? Dazu Fassung, Speicher- und Prozessorverbrauch des Dienstes, die letzten Zeilen
@@ -551,8 +578,8 @@ geprüft, der dafür aus- und eingeschaltet werden darf (Frage 4).
 | E8 | Updates für Linux: einspielen, Gruppen und Reihenfolge, Neustart, Zeitplan, Protokoll | Gebaut. Teil 1 (0.12.0): an einem Server Listen laden, einspielen (alle, nur Sicherheit, vollständig), neu starten, mit Freigabe auf dem Server (Entscheid 15). Teil 2 (0.13.0): Aufräumen nach jedem Lauf (Entscheid 16), Pakete sperren, Update-Pläne für mehrere Server in fester Reihenfolge mit Zeitplan, Wartungsfenster und Neustart bei Bedarf (Datenbank Schritt 9). Geprüft gegen ein nachgestelltes ssh; die Programme für den Server prüft das CI an einem echten Linux. An echten Raspberry Pi geprüft sind Teil 1 und aus Teil 2 das Aufräumen und ein Plan auf Knopfdruck; Zeitplan, Neustart im Plan und Sperren an keinem echten Server. Rest siehe Frage 20 |
 | E9 | Synology DS1823xs+: SNMP, SSH, DSM, Wake-on-LAN | Teil 1 gebaut (0.14.0): lesen über SNMP Version 3 (Entscheid 17), Störungen daraus, Wake-on-LAN, Datenbank Schritt 10. Geprüft gegen ein nachgestelltes snmpbulkwalk und – mit den echten Programmen von net-snmp – gegen einen SNMP-Dienst auf dem eigenen Rechner, der erfundene Synology-Werte nennt. An einer echten Synology gelesen und daran berichtigt (0.14.1, Datenbank Schritt 11; Frage 21). Herunterfahren und Neustart werden nicht gebaut (Entscheid 21) |
 | E10 | Watchdog II: Regeln auf Werte des Betriebssystems, automatische Eingriffe (Dienst, Neustart, IPMI-Reset) | Gebaut. Teil 1 (0.15.0): sechs Regeln für Linux-Server mit Störung und Meldung, einstellbare Schwellen, Lebenszeichen von Maschinist selbst. Teil 2 (0.16.0): fehlgeschlagene Dienste neu starten, auf Knopfdruck und – je System einschaltbar – von selbst (Entscheid 18; Datenbank Schritt 12; `maschinist-pflegen` Fassung 4). Geprüft gegen das nachgestellte ssh; das Programm für den Server prüft das CI an einem echten Linux. An eigenen Servern nicht geprüft |
-| E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | Teil 1 gebaut (0.17.0): Dienst und Adresse überwachen, Störungen, starten/stoppen/neu starten/neu laden, Protokoll lesen; der Server gibt je Dienst frei (Entscheid 19; Datenbank Schritt 13; `maschinist-lesen` 7, `maschinist-pflegen` 5). Geprüft gegen das nachgestellte ssh und Web-Dienste auf dem eigenen Rechner; die Programme für den Server prüft das CI an einem echten Linux. An einem eigenen Server geprüft (2026-12-13): Dienst lesen, freigeben, Protokoll lesen; dabei zwei Dinge berichtigt – der Hinweis, wenn dem Server die Freigabe zum Ändern fehlt (0.17.1), und «Neu laden» nur bei Diensten, die es können (0.17.2, `maschinist-lesen` 8). Am eigenen Server noch nicht gelaufen: starten, stoppen, neu starten; die Prüfung einer Adresse. Teil 2 offen, aber entschieden (Entscheid 20): Konfigurationsdateien bearbeiten und eigene Aktionen, je Datei und Aktion vom Server freigegeben |
-| E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | Gebaut (0.18.0; Entscheid 24): Vorlagen mit Platzhaltern und Parametern, anlegen von Hand, als Kopie oder aus einer Anwendung, anwenden auf ein System, aus- und einlesen als Datei, sieben mitgelieferte in vier Sprachen; Datenbank Schritt 14. Konfigurationsdateien und Aktionen nimmt eine Vorlage erst mit E11 Teil 2 auf. Geprüft gegen nachgestellte Server und einen Web-Dienst auf dem eigenen Rechner |
+| E11 | Anwendungen: überwachen, Aktionen, Protokolle, Konfiguration mit Fassungen und Rückweg | Teil 1 gebaut (0.17.0): Dienst und Adresse überwachen, Störungen, starten/stoppen/neu starten/neu laden, Protokoll lesen; der Server gibt je Dienst frei (Entscheid 19; Datenbank Schritt 13; `maschinist-lesen` 7, `maschinist-pflegen` 5). Geprüft gegen das nachgestellte ssh und Web-Dienste auf dem eigenen Rechner; die Programme für den Server prüft das CI an einem echten Linux. An einem eigenen Server geprüft (2026-12-13): Dienst lesen, freigeben, Protokoll lesen; dabei zwei Dinge berichtigt – der Hinweis, wenn dem Server die Freigabe zum Ändern fehlt (0.17.1), und «Neu laden» nur bei Diensten, die es können (0.17.2, `maschinist-lesen` 8). Am eigenen Server noch nicht gelaufen: starten, stoppen, neu starten; die Prüfung einer Adresse. Teil 2 gebaut (0.19.0; Entscheid 20): Konfigurationsdateien lesen und schreiben mit Vergleich, 30 Fassungen und Rückweg, eigene Aktionen – je Datei und Aktion vom Server freigegeben (`/etc/maschinist/dateien`, `/etc/maschinist/aktionen`); Datenbank Schritt 15; Skripte `maschinist-lesen` 9 und `maschinist-pflegen` 6. Geprüft gegen nachgestellte Server; an echtem Linux prüft das CI Freigaben, Lesen, Schreiben und Aktionen |
+| E12 | Vorlagen: speichern, anwenden, aus- und einlesen; mitgelieferte Vorlagen; Parameter als Formular | Gebaut (0.18.0; Entscheid 24): Vorlagen mit Platzhaltern und Parametern, anlegen von Hand, als Kopie oder aus einer Anwendung, anwenden auf ein System, aus- und einlesen als Datei, sieben mitgelieferte in vier Sprachen; Datenbank Schritt 14. Seit 0.19.0 nimmt eine Vorlage auch Konfigurationsdateien und die Namen von Aktionen auf. Geprüft gegen nachgestellte Server und einen Web-Dienst auf dem eigenen Rechner |
 | E13 | ~~Windows: Kennzahlen, Updates, Neustart~~ | gestrichen (Entscheid 22) |
 | E14 | Abschluss: Dashboard mit Kennzahlen aller Module; Schnittstelle für einen Agenten; Docker als zweiter Weg | offen |
 
@@ -603,4 +630,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 20 | Updates an echten Servern, Rest: An zwei Raspberry Pi (Raspberry Pi OS) sind Freigabe, Paketlisten laden, Läufe mit 37 und 95 eingespielten Paketen samt neuem Kernel, der Neustart, das Erkennen zurückgehaltener Pakete und der vollständige Lauf (ersetzte je eine Bibliothek) gelaufen; im CI läuft der Ablauf an Ubuntu und spielt dort ein Paket ein. Aus Teil 2 ist an einem Raspberry Pi das Aufräumen als eigener Lauf gelaufen (sechs Pakete eines alten Kernels entfernt, wie beim Lesen vorhergesagt). Ein Plan mit zwei Raspberry Pi lief auf Knopfdruck in der festgelegten Reihenfolge durch (vollständig, je mit Aufräumen danach; es stand nichts aus) und meldete sein Ergebnis über Gotify und E-Mail. Ungeprüft an echten Servern: ein Plan, der von selbst nach Zeitplan beginnt, der Neustart im Plan mit dem Warten auf die Rückkehr, das Ende des Wartungsfensters, das Sperren, Proxmox (`dist-upgrade`), der Lauf «nur Sicherheit», ein Lauf, der den SSH-Dienst selbst erneuert, und Server, deren Pakete beim Einspielen etwas fragen. Offen bei den Plänen: Ein Plan kennt Server, keine Gruppen – wer einer Gruppe einen Server hinzufügt, trägt ihn im Plan nach; ein Proxmox-Verbund wird nicht eigens behandelt (keine Migration vor dem Neustart); Pakete lassen sich je Server sperren, nicht für mehrere auf einmal | E8 |
 | 21 | Synology am echten Gerät: gelesen an einer DS1823xs+ mit DSM 7 (2026-12-13) – alle Angaben kommen, auch Gesundheit und Lebensdauer der Platten; eine Runde dauert 0,4 Sekunden. Drei Abweichungen von der Annahme, behoben in 0.14.1: Unter einem Volume blendet Synology Ordner ein zweites Mal ein, die wie eigene Volumes aussahen (jetzt zählt nur das Volume selbst; Datenbank Schritt 11 entfernt die überzähligen Messwerte); die Tabelle der Speicherpools führt auch die Volumes (jetzt gekennzeichnet; ein ganz zugeteilter Pool steht bei 100 % und ist kein Mangel); mit Open vSwitch steht jede Netzwerkkarte doppelt da (jetzt jede Hardware-Adresse einmal). Offen: ein echter Mangel (beeinträchtigter Pool, ausgefallene Platte) ist nur nachgestellt geprüft; das Wecken über das Netz ist nicht ausprobiert; Erweiterungseinheiten gibt es an diesem Gerät keine | E9 |
 | 22 | Automatische Eingriffe: entschieden (Entscheid 18) – nur der Dienst-Neustart. Offen bleibt die Prüfung an echten Servern: ein wirklich fehlgeschlagener Dienst, der Neustart von selbst samt Meldung, die Obergrenze über einen Tag | E10 |
-| 23 | Anwendungen, zweiter Teil: Konfigurationsdateien bearbeiten (mit Fassungen, Prüfung und Rückweg) und eigene Aktionen – entschieden (Entscheid 20), noch nicht gebaut. Am echten Server ist aus Teil 1 gelaufen: Zustand lesen, Protokoll lesen, neu starten, und dass «Neu laden» bei einem Dienst wegfällt, der es nicht kann. Ungeprüft: stoppen und starten, die Prüfung einer Adresse samt Zertifikat, eine Störung einer Anwendung bis zur Meldung | E11 |
+| 23 | Anwendungen, zweiter Teil: gebaut (Entscheid 20). Am echten Server ist aus Teil 1 gelaufen: Zustand lesen, Protokoll lesen, neu starten, und dass «Neu laden» bei einem Dienst wegfällt, der es nicht kann. Ungeprüft an echten Servern: stoppen und starten, die Prüfung einer Adresse samt Zertifikat, eine Störung einer Anwendung bis zur Meldung – und aus Teil 2 alles: Freigaben lesen, eine Datei lesen und schreiben, der Rückweg nach einem gescheiterten Neustart, eine Aktion auslösen. Offen: einzelne Werte als Formular, Prüfbefehl vor dem Neustart | E11 |

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ row.path }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> › <a href="/anwendungen/{{ entry.id }}">{{ entry.name }}</a> › <a href="/anwendungen/{{ entry.id }}/datei/{{ row.id }}">{{ row.path }}</a> ›</p>
+<div class="page-head">
+  <div>
+    <h1>{{ t('app.file_diff_title') }}</h1>
+    <p class="muted"><span class="mono">{{ row.path }}</span> · {{ entry.name }} · {{ entry.system_name }}</p>
+  </div>
+</div>
+<div class="card">
+  <p>{{ t('app.file_diff_text', added=added, removed=removed) }}</p>
+  <pre class="log mono diff">{% for kind, line in diff %}<span class="d-{{ kind }}">{{ line }}</span>
+{% endfor %}</pre>
+</div>
+<form class="card narrow danger-zone" method="post" action="/anwendungen/{{ entry.id }}/datei/{{ row.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="base" value="{{ base }}"><input type="hidden" name="action" value="write">
+  <textarea name="content" hidden>
+{{ content }}</textarea>
+  <h2>{{ t('app.file_write') }}</h2>
+  <p>{{ t('app.file_write_text') }}</p>
+  {% if can_restart %}<label class="check"><input type="checkbox" name="restart" value="1"> {{ t('app.file_restart', unit=entry.unit) }}</label>
+  <p class="hint">{{ t('app.file_restart_hint') }}</p>{% endif %}
+  <p class="hint">{{ t('upd.act_logged') }}</p>
+  <div class="actions">
+    <a class="btn" href="/anwendungen/{{ entry.id }}/datei/{{ row.id }}">{{ t('users.cancel') }}</a>
+    <button class="btn danger">{{ t('app.file_write') }}</button>
+  </div>
+</form>
+{% endblock %}

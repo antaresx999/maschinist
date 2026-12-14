@@ -17,6 +17,17 @@
 #                                  führt der Administrator dieses Servers: je Zeile ein Dienst. Was dort nicht steht,
 #                                  schaltet dieses Programm nicht, was auch immer Maschinist verlangt.
 #   protokoll <Dienst> [<Zeilen>]  die letzten Zeilen des Protokolls (journal) eines Dienstes aus dieser Liste
+#   datei lesen <Pfad>             eine Datei lesen – nur, wenn sie in /etc/maschinist/dateien steht: je Zeile ein
+#                                  ganzer Pfad. Nur gewöhnliche Dateien bis 256 KiB; kein Verweis, auch nicht auf dem
+#                                  Weg dorthin. Der Inhalt geht base64-kodiert hinaus.
+#   datei schreiben <Pfad> <Prüfsumme>
+#                                  dieselbe Datei neu schreiben. Der Inhalt kommt base64-kodiert über die
+#                                  Standardeingabe; geschrieben wird nur, wenn die Datei noch die genannte Prüfsumme
+#                                  (SHA-256) hat – sonst hat sie inzwischen jemand geändert. Besitzer und Rechte
+#                                  bleiben; die neue Fassung ersetzt die alte in einem Zug.
+#   aktion <Name>                  eine Aktion auslösen – nur, wenn sie in /etc/maschinist/aktionen steht: je Zeile ein
+#                                  Name und dahinter der Befehl. Den Befehl legt allein diese Liste fest; Maschinist
+#                                  nennt nur den Namen. Er läuft als root, höchstens 110 Sekunden.
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
 #   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
 #
@@ -31,7 +42,7 @@
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=5
+VERSION=6
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -39,6 +50,9 @@ umask 077
 
 DIR=/var/lib/maschinist-pflegen
 LISTE=/etc/maschinist/dienste
+DATEIEN=/etc/maschinist/dateien
+AKTIONEN=/etc/maschinist/aktionen
+GROESSE=262144      # grösser ist keine Konfigurationsdatei
 UNIT=maschinist-update
 SELF=/usr/local/sbin/maschinist-pflegen
 STUECK=65536        # so viel Ausgabe geht höchstens in einer Antwort hinaus
@@ -59,11 +73,28 @@ dienstname() {
     [ "${#1}" -le 200 ]
 }
 
-# Steht der Dienst in der Liste dieses Servers? Die Liste zählt nur, wenn sie root gehört und sonst niemand sie ändern kann.
+# Der Name einer Datei: ein ganzer Pfad aus Buchstaben, Ziffern und . _ @ + , - ohne «.» und «..» als Teil und ohne
+# Leerzeichen – so lässt er sich nicht missverstehen, weder hier noch in einer Liste.
+dateiname() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$1" in *[!A-Za-z0-9._@+,/-]*|*//*|*/|*/./*|*/../*|*/.|*/..) return 1 ;; esac
+    [ "${#1}" -le 400 ]
+}
+
+# Der Name einer Aktion: Kleinbuchstaben, Ziffern, _ und -, beginnt mit einem Buchstaben
+aktionsname() {
+    case "$1" in ''|[!a-z]*|*[!a-z0-9_-]*) return 1 ;; esac
+    [ "${#1}" -le 32 ]
+}
+
+# Eine Liste des Servers zählt nur, wenn sie root gehört und sonst niemand sie ändern kann.
+sicher() {
+    [ -f "$1" ] && [ -z "$(find "$1" -maxdepth 0 \( ! -user root -o -perm /022 \) 2>/dev/null)" ]
+}
+
+# Steht der Dienst in der Liste dieses Servers?
 freigegeben() {
-    [ -f "$LISTE" ] || return 1
-    [ -z "$(find "$LISTE" -maxdepth 0 \( ! -user root -o -perm /022 \) 2>/dev/null)" ] || return 1
-    grep -qxF -- "$1" "$LISTE"
+    sicher "$LISTE" && grep -qxF -- "$1" "$LISTE"
 }
 
 verb=${1:-}
@@ -87,6 +118,16 @@ case "$#:$verb" in
     2:stand)
         case "$arg" in ''|*[!0-9]*) deny ;; esac
         [ "${#arg}" -le 12 ] || deny ;;
+    3:datei)
+        [ "$arg" = lesen ] || deny
+        dateiname "$3" || deny ;;
+    4:datei)
+        [ "$arg" = schreiben ] || deny
+        dateiname "$3" || deny
+        case "$4" in *[!0-9a-f]*) deny ;; esac
+        [ "${#4}" -eq 64 ] || deny ;;
+    2:aktion)
+        aktionsname "$arg" || deny ;;
     3:_lauf)        # so ruft sich das Programm selbst auf, als Dienst von systemd
         case "$2" in ''|*[!0-9-]*) deny ;; esac
         case "$3" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
@@ -115,6 +156,83 @@ if [ "$verb" = app ] || [ "$verb" = protokoll ]; then
     echo "rueckgabe=0"
     echo "[ausgabe]"
     journalctl -u "$unit" -n "$zeilen" --no-pager -o short-iso 2>&1
+    echo "[ende]"
+    exit 0
+fi
+
+if [ "$verb" = datei ]; then
+    pfad=$3
+    if ! sicher "$DATEIEN" || ! grep -qxF -- "$pfad" "$DATEIEN"; then
+        echo "maschinist-pflegen: Die Datei $pfad ist auf diesem Server nicht freigegeben (steht nicht in $DATEIEN)." >&2
+        exit 67
+    fi
+    # Nur eine gewöhnliche Datei unter genau diesem Namen. Ein Verweis – auch einer auf dem Weg dorthin – könnte auf
+    # etwas zeigen, das niemand freigegeben hat.
+    if [ -L "$pfad" ] || [ ! -f "$pfad" ] || [ "$(realpath -- "$pfad" 2>/dev/null)" != "$pfad" ]; then
+        echo "maschinist-pflegen: $pfad gibt es nicht als gewöhnliche Datei." >&2
+        exit 72
+    fi
+    summe() { sha256sum < "$1" | cut -d ' ' -f 1; }
+    groesse() { wc -c < "$1" | tr -d ' '; }
+    if [ "$arg" = lesen ]; then
+        if [ "$(groesse "$pfad")" -gt "$GROESSE" ]; then
+            echo "maschinist-pflegen: $pfad ist grösser als $((GROESSE / 1024)) KiB." >&2
+            exit 72
+        fi
+        echo "rueckgabe=0"
+        echo "groesse=$(groesse "$pfad")"
+        echo "sha256=$(summe "$pfad")"
+        echo "besitzer=$(stat -c %U:%G "$pfad")"
+        echo "rechte=$(stat -c %a "$pfad")"
+        echo "geaendert=$(stat -c %Y "$pfad")"
+        echo "[ausgabe]"
+        base64 < "$pfad"
+        echo "[ende]"
+        exit 0
+    fi
+    if [ "$(summe "$pfad")" != "$4" ]; then
+        echo "maschinist-pflegen: $pfad hat sich inzwischen geändert – nichts geschrieben." >&2
+        exit 68
+    fi
+    # Die neue Fassung entsteht daneben, unter einem Namen mit Punkt am Anfang, und ersetzt die alte in einem Zug.
+    neu=$(mktemp "$(dirname "$pfad")/.maschinist.XXXXXX") || exit 73
+    trap 'rm -f "$neu"' EXIT
+    if ! head -c $((GROESSE * 2)) | base64 -d > "$neu" 2>/dev/null; then
+        echo "maschinist-pflegen: Der neue Inhalt ist nicht lesbar angekommen – nichts geschrieben." >&2
+        exit 72
+    fi
+    if [ "$(groesse "$neu")" -gt "$GROESSE" ]; then
+        echo "maschinist-pflegen: Der neue Inhalt ist grösser als $((GROESSE / 1024)) KiB – nichts geschrieben." >&2
+        exit 72
+    fi
+    if ! chown --reference="$pfad" "$neu" || ! chmod --reference="$pfad" "$neu" || ! mv -f "$neu" "$pfad"; then
+        echo "maschinist-pflegen: $pfad liess sich nicht schreiben." >&2
+        exit 73
+    fi
+    echo "rueckgabe=0"
+    echo "groesse=$(groesse "$pfad")"
+    echo "sha256=$(summe "$pfad")"
+    echo "[ende]"
+    exit 0
+fi
+
+if [ "$verb" = aktion ]; then
+    befehl=
+    if sicher "$AKTIONEN"; then
+        befehl=$(awk -v name="$arg" '$1 == name && NF >= 2 { sub(/^[ \t]*[^ \t]+[ \t]+/, ""); print; exit }' "$AKTIONEN")
+    fi
+    if [ -z "$befehl" ]; then
+        echo "maschinist-pflegen: Die Aktion $arg ist auf diesem Server nicht freigegeben (steht nicht in $AKTIONEN)." >&2
+        exit 67
+    fi
+    aus=$(mktemp) || exit 73
+    trap 'rm -f "$aus"' EXIT
+    # Der Befehl stammt aus der Liste dieses Servers, nie von Maschinist. Er hat 110 Sekunden und bekommt keine Eingabe.
+    ( cd / && umask 022 && exec timeout 110 sh -c "$befehl" ) > "$aus" 2>&1 < /dev/null
+    echo "rueckgabe=$?"
+    echo "[ausgabe]"
+    tail -c "$STUECK" "$aus"
+    echo
     echo "[ende]"
     exit 0
 fi

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ row.label }} · {{ entry.name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/anwendungen">{{ t('mod.anwendungen.name') }}</a> › <a href="/anwendungen/{{ entry.id }}">{{ entry.name }}</a> ›</p>
+<div class="page-head"><h1>{{ row.label }}: {{ entry.name }}</h1></div>
+{% if result %}
+<div class="card">
+  {% if result.error %}<p class="notice warn">{{ t('app.custom_failed') }} {{ result.error }}</p>
+  {% elif result.code == 0 %}<p class="notice">{{ t('app.custom_ok') }}</p>
+  {% elif result.code == 124 %}<p class="notice warn">{{ t('app.custom_timeout') }}</p>
+  {% else %}<p class="notice warn">{{ t('app.custom_code', code=result.code) }}</p>{% endif %}
+  {% if result.output %}<h2>{{ t('app.custom_output') }}</h2><pre class="log mono">{{ result.output }}</pre>
+  {% elif not result.error %}<p class="muted">{{ t('app.custom_silent') }}</p>{% endif %}
+  <div class="actions left"><a class="btn primary" href="/anwendungen/{{ entry.id }}">{{ t('app.custom_back') }}</a></div>
+</div>
+{% else %}
+<form class="card narrow danger-zone" method="post" action="/anwendungen/{{ entry.id }}/aktion/{{ row.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p>{{ t('app.custom_text') }}</p>
+  <div class="kv">
+    <span>{{ t('audit.system') }}</span><b>{{ entry.system_name }}</b>
+    <span>{{ t('app.custom_name') }}</span><b class="mono">{{ row.name }}</b>
+  </div>
+  {% if command %}<p class="hint">{{ t('app.custom_command') }}</p><pre class="log mono wrap">{{ command }}</pre>
+  {% else %}<p class="notice warn">{{ t('app.custom_unknown') }}</p>{% endif %}
+  <p class="hint">{{ t('upd.act_logged') }}</p>
+  <div class="actions">
+    <a class="btn" href="/anwendungen/{{ entry.id }}">{{ t('users.cancel') }}</a>
+    <button class="btn danger">{{ t('app.custom_run') }}</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

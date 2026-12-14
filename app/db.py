@@ -405,7 +405,50 @@ CREATE TABLE app_templates (
 );
 """
 
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14]
+V15 = """
+-- Anwendungen, zweiter Teil: Konfigurationsdateien und eigene Aktionen. Was davon geht, bestimmt der Server in seinen
+-- Listen /etc/maschinist/dateien und /etc/maschinist/aktionen; hier steht nur, was zu welcher Anwendung gehört.
+CREATE TABLE app_files (
+    id     INTEGER PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    path   TEXT NOT NULL,
+    UNIQUE (app_id, path)
+);
+-- Die Fassungen einer Datei, wie Maschinist sie gesehen oder geschrieben hat. content ist mit dem Schlüssel des Tresors
+-- verschlüsselt (Konfigurationsdateien enthalten Passwörter). origin: 'found' (so auf dem Server vorgefunden),
+-- 'written' (von username geschrieben), 'restored' (von Maschinist zurückgespielt, weil der Dienst nicht hochkam).
+CREATE TABLE app_file_versions (
+    id         INTEGER PRIMARY KEY,
+    file_id    INTEGER NOT NULL REFERENCES app_files(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    username   TEXT NOT NULL DEFAULT '',
+    origin     TEXT NOT NULL,
+    sha256     TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    content    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_app_file_versions ON app_file_versions(file_id, id);
+-- name: wie die Aktion auf dem Server heisst; label: was auf dem Knopf steht
+CREATE TABLE app_actions (
+    id     INTEGER PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    name   TEXT NOT NULL,
+    label  TEXT NOT NULL DEFAULT '',
+    UNIQUE (app_id, name)
+);
+-- Was ein Server freigegeben hat, wie zuletzt gelesen – data als JSON: lists, files, actions (Name -> Befehl)
+CREATE TABLE app_releases (
+    system_id  INTEGER PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    data       TEXT NOT NULL DEFAULT '{}',
+    error      TEXT NOT NULL DEFAULT ''
+);
+-- Eine Vorlage nennt auch die Dateien (Pfade, mit Platzhaltern) und die Aktionen (name, label), als JSON
+ALTER TABLE app_templates ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE app_templates ADD COLUMN actions TEXT NOT NULL DEFAULT '[]';
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15]
 
 
 def connect():

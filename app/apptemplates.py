@@ -1,7 +1,7 @@
 """Vorlagen für Anwendungen: einmal beschreiben, auf vielen Systemen anlegen.
 
 Eine Vorlage hält fest, woraus eine Anwendung besteht – ihren Dienst bei systemd, die Adresse, die antworten soll, den
-erwarteten Text. Wo sich das von System zu System unterscheidet, steht ein **Platzhalter** in geschweiften Klammern:
+erwarteten Text, ihre Konfigurationsdateien und die Namen ihrer Aktionen. Wo sich das von System zu System unterscheidet, steht ein **Platzhalter** in geschweiften Klammern:
 
 - ``{adresse}`` und ``{system}`` füllt Maschinist selbst – mit der Adresse und dem Namen des gewählten Systems;
 - alle anderen beschreibt die Vorlage als **Parameter** (Bezeichnung, Vorgabe, Hinweis); sie erscheinen beim Anwenden
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import apps, db, i18n, ssh, systems
 
-MARK, FORMAT = "maschinist_vorlage", 1
+MARK, FORMAT = "maschinist_vorlage", 2      # Fassung 2 kennt Dateien und Aktionen; ohne sie schreibt Maschinist weiter Fassung 1
 BUILTIN = ("adresse", "system")             # füllt Maschinist aus dem gewählten System
 KEY = re.compile(r"[a-z][a-z0-9_]{0,23}")
 HOLE = re.compile(r"\{([^{}]*)\}")
@@ -83,10 +83,30 @@ def clean(data, lang=LANG):
                        "default": _local(item.get("default"), lang).strip()[:200], "hint": _local(item.get("hint"), lang).strip()[:200]})
     found["params"] = params
     known = set(BUILTIN) | seen
+    # Dateien: Pfade, auch mit Platzhaltern. Aktionen: Name und Bezeichnung – den Befehl dazu kennt nur der Server.
+    files = data.get("files") or []
+    files = files.splitlines() if isinstance(files, str) else files
+    if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+        raise Invalid("tpl.err_file")
+    found["files"] = list(dict.fromkeys(f.strip() for f in files if f.strip()))
+    actions = data.get("actions") or []
+    if isinstance(actions, list):
+        if not all(isinstance(a, dict) for a in actions):
+            raise Invalid("tpl.err_file")
+        actions = "\n".join("{} | {}".format(str(a.get("name") or ""), _local(a.get("label"), lang)) for a in actions)
+    found["actions"] = [{"name": name, "label": label} for name, label in apps.parse_actions(actions if isinstance(actions, str) else "")]
+    if len(found["files"]) > apps.EXTRAS_MAX:
+        raise Invalid("app.err_many", n=apps.EXTRAS_MAX)
     for field in ("app_name", "unit", "url"):
         for name in holes(found[field]):
             if name not in known:
                 raise Invalid("tpl.err_hole", name=name)
+    for path in found["files"]:
+        for name in holes(path):
+            if name not in known:
+                raise Invalid("tpl.err_hole", name=name)
+        if not ssh.FILE.fullmatch(fill(path, dict.fromkeys(known, "x"))) or len(path) > apps.PATH_MAX:
+            raise Invalid("app.err_file", path=path[:80])
     if not found["unit"] and not found["url"]:
         raise Invalid("app.err_nothing")
     # Mit einem Probewert in jedem Platzhalter muss etwas Gültiges herauskommen – sonst scheitert die Vorlage erst beim Anwenden.
@@ -119,6 +139,7 @@ def shipped(lang=LANG):
 
 def _shape(row):
     row["params"] = json.loads(row.pop("params") or "[]")
+    row["files"], row["actions"] = json.loads(row.get("files") or "[]"), json.loads(row.get("actions") or "[]")
     row["verify"] = bool(row["verify"])
     row.update(ref=str(row["id"]), shipped=False)
     return row
@@ -145,12 +166,13 @@ def save(conn, template_id, data, lang=LANG):
     if conn.execute("SELECT 1 FROM app_templates WHERE name=? AND id IS NOT ?", (found["name"], template_id)).fetchone():
         raise Invalid("tpl.err_exists", name=found["name"])
     values = (found["name"], found["description"], found["app_name"], found["unit"], found["url"], found["expect_text"],
-              1 if found["verify"] else 0, found["note"], json.dumps(found["params"], ensure_ascii=False))
+              1 if found["verify"] else 0, found["note"], json.dumps(found["params"], ensure_ascii=False),
+              json.dumps(found["files"]), json.dumps(found["actions"], ensure_ascii=False))
     if template_id is None:
-        return conn.execute("INSERT INTO app_templates (name, description, app_name, unit, url, expect_text, verify, note, params) "
-                            "VALUES (?,?,?,?,?,?,?,?,?)", values).lastrowid
+        return conn.execute("INSERT INTO app_templates (name, description, app_name, unit, url, expect_text, verify, note, params, files, actions) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?)", values).lastrowid
     conn.execute("UPDATE app_templates SET name=?, description=?, app_name=?, unit=?, url=?, expect_text=?, verify=?, note=?, params=?, "
-                 "changed_at=datetime('now') WHERE id=?", values + (template_id,))
+                 "files=?, actions=?, changed_at=datetime('now') WHERE id=?", values + (template_id,))
     return template_id
 
 
@@ -177,10 +199,14 @@ def free_name(conn, name):
 
 def dump(template):
     """Die Vorlage als Text einer Datei."""
-    body = {MARK: FORMAT}
+    extras = bool(template.get("files") or template.get("actions"))
+    body = {MARK: FORMAT if extras else 1}      # ohne Dateien und Aktionen liest sie auch ein Maschinist vor 0.19
     body.update({field: template[field] for field in TEXTS})
     body["verify"] = bool(template["verify"])
     body["params"] = [{k: p[k] for k in ("key", "label", "default", "hint")} for p in template["params"]]
+    if extras:
+        body["files"] = list(template.get("files") or [])
+        body["actions"] = [{"name": a["name"], "label": a["label"]} for a in template.get("actions") or []]
     return json.dumps(body, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -227,7 +253,8 @@ def from_app(conn, entry):
         url = match.group(1) + "{adresse}" + match.group(3)
     return {"name": entry["name"], "description": "", "app_name": "{} ({{system}})".format(entry["name"])[:TEXTS["app_name"]],
             "unit": entry["unit"], "url": url, "expect_text": entry["expect_text"], "verify": bool(entry["verify"]),
-            "note": entry["note"], "params": []}
+            "note": entry["note"], "params": [], "files": [f["path"] for f in apps.files(conn, entry["id"])],
+            "actions": [{"name": a["name"], "label": a["label"]} for a in apps.actions(conn, entry["id"])]}
 
 
 def apply(conn, template, form):
@@ -238,7 +265,8 @@ def apply(conn, template, form):
     if not system:
         raise Invalid("app.err_system")
     values = {"system": system["name"], "adresse": address_of(conn, system)}
-    used = set(holes(template["unit"]) + holes(template["url"]) + holes(template["app_name"]))
+    files, actions = template.get("files") or [], template.get("actions") or []
+    used = set(holes(template["unit"]) + holes(template["url"]) + holes(template["app_name"]) + [name for path in files for name in holes(path)])
     if "adresse" in used and not values["adresse"]:
         raise Invalid("tpl.err_address", name=system["name"])
     for param in template["params"]:
@@ -249,4 +277,6 @@ def apply(conn, template, form):
     name = " ".join(str(form.get("name") or "").split()) or fill(template["app_name"], values)
     return apps.save(conn, None, {"name": name[:apps.NAME_MAX], "system_id": system_id, "unit": fill(template["unit"], values),
                                   "url": fill(template["url"], values), "expect_text": template["expect_text"],
-                                  "verify": "1" if template["verify"] else "", "note": template["note"]})
+                                  "verify": "1" if template["verify"] else "", "note": template["note"],
+                                  "files": "\n".join(fill(path, values) for path in files),
+                                  "actions": "\n".join("{} | {}".format(a["name"], a["label"]) for a in actions)})

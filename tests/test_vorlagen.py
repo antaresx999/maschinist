@@ -218,7 +218,7 @@ def test_datei(admin, clean):
                       ("keine Vorlage von Maschinist", json.dumps({"name": "Ohne Marke", "unit": "a.service"}).encode()),
                       ("keine Vorlage von Maschinist", json.dumps({"maschinist_vorlage": True, "name": "X", "unit": "a.service"}).encode()),
                       ("keine Vorlage von Maschinist", json.dumps({"maschinist_vorlage": 1, "name": "X", "unit": "a.service", "params": ["port"]}).encode()),
-                      ("neueren Fassung", json.dumps({"maschinist_vorlage": 2, "name": "X", "unit": "a.service"}).encode()),
+                      ("neueren Fassung", json.dumps({"maschinist_vorlage": 3, "name": "X", "unit": "a.service"}).encode()),
                       ("zu gross für eine Vorlage", b" " * (apptemplates.FILE_MAX + 1)),
                       ("Wähle zuerst eine Datei", b""),
                       ("höchstens 12 Parameter", json.dumps({"maschinist_vorlage": 1, "name": "X", "unit": "a.service",
