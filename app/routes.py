@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, backup, config, db, i18n, modules, systems, totp
+from . import audit, backup, board, config, db, i18n, modules, systems, totp
 from .security import (DUMMY_HASH, code_limiter, hash_password, login_limiter, require_csrf, verify_password)
 from .web import (client_ip, current_user, flash, lang_of, render, require_admin, require_module,
                   require_user, sign_in, tr)
@@ -141,7 +141,9 @@ def dashboard(request: Request):
         is_admin = user["role"] == "admin"
         backup_state = backup.status(conn) if is_admin else None
         counts = systems.counts(conn) if is_admin else None
-    return render(request, "dashboard.html", {"tiles": tiles, "backup_state": backup_state, "counts": counts})
+        overview = board.build(conn, user, lambda key, **kw: tr(request, key, **kw))
+    return render(request, "dashboard.html", {"tiles": tiles, "backup_state": backup_state, "counts": counts, "board": overview,
+                                              "is_admin": is_admin})
 
 
 def _module_page(key):

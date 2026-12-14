@@ -302,3 +302,24 @@ table.plain tr:first-child td { border-top: 0; }
 h1.mono { font-size: 1.15rem; }
 .mono.wrap { word-break: break-all; }
 .cards.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+
+/* Übersicht: Kennzahlen und je System eine Karte mit seinen Quellen */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 1rem; margin-bottom: .5rem; }
+.stats .card + .card { margin-top: 0; }
+.stat { display: flex; flex-direction: column; gap: .1rem; color: var(--text); padding: .9rem 1.1rem; }
+a.stat:hover { text-decoration: none; border-color: var(--accent); }
+.stat b { font-size: 1.7rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat.bad b { color: var(--neg); }
+.stat.warn b { color: var(--warn); }
+.card.board.state-critical { border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
+.card.board.state-warning { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.card.board > .sub { margin: .2rem 0 0; }
+.src { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); color: var(--text); font-size: .9rem; }
+.card.board .tile-head + .src, .card.board > .sub + .src { margin-top: .7rem; }
+.src:hover { text-decoration: none; }
+.src:hover b { color: var(--accent); }
+.dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.level-ok { background: var(--pos); }
+.dot.level-warning { background: var(--warn); }
+.dot.level-critical, .dot.level-down, .dot.level-denied, .dot.level-unconfirmed { background: var(--neg); }
+.cards.boards { align-items: start; }

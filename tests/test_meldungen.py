@@ -92,7 +92,8 @@ def test_ausfall_des_bmc_wird_gemeldet_und_das_ende_auch(admin, clean, smtp, got
 
     html = admin.get("/stoerungen").text
     assert "Server Nord" in html and "BMC antwortet nicht" in html and 'class="count">1<' in html
-    assert "Offene Störungen: 1." in admin.get("/").text
+    start = admin.get("/").text                 # die Übersicht nennt die Zahl und zeigt die Störung selbst
+    assert '<b>1</b><span>offene Störungen</span>' in start and "Alle ansehen (1)" in start and "BMC antwortet nicht" in start
 
     monkeypatch.delenv("FAKE_IPMI_DOWN")
     polls(sid, 1)                                    # eine gute Antwort beendet sie noch nicht

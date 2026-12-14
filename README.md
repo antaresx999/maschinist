@@ -10,7 +10,7 @@ Italienisch, Französisch oder Englisch.
 > gebaut (E2: Zustand, Sensoren, Netzteile, Stromaufnahme, Ereignisse, Hardware, Verlauf), über IPMI oder über
 > Redfish – geprüft gegen nachgestellte BMC und an Supermicro-Platinen der Baureihen X12 und X13 –, dazu das Schalten
 > und Einstellen (E3), der Watchdog mit Meldungen über E-Mail und Gotify (E4) die Textkonsole im Browser (E5) und der Absprung in die grafische Konsole des BMC (E6, Stufe 1). Vom Modul Systeme ist das
-> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1), das Überwachen und Schalten von Anwendungen, ihre Konfigurationsdateien und eigene Aktionen (E11) und Vorlagen dafür (E12). Die übrigen Module zeigen vorerst, was geplant ist – siehe
+> Lesen von Linux-Servern über SSH gebaut (E7), das Einspielen von Updates – an einem Server und nach Plan an mehreren (E8) – das Lesen einer Synology über SNMP (E9, Teil 1), das Überwachen und Schalten von Anwendungen, ihre Konfigurationsdateien und eigene Aktionen (E11), Vorlagen dafür (E12) und die Übersicht über alle Systeme (E14). Die übrigen Module zeigen vorerst, was geplant ist – siehe
 > [docs/konzept.md](docs/konzept.md).
 
 ## Was es einmal kann
@@ -20,6 +20,11 @@ Italienisch, Französisch oder Englisch.
 | IPMI | Fernwartung über IPMI 2.0: Temperaturen, Lüfter, Netzteile, Stromaufnahme, Ereignisprotokoll; ein, aus, Reset; Textkonsole und grafische Konsole im Browser |
 | Systeme | Linux-Server über SSH: Auslastung, ausstehende Updates anzeigen und einspielen, Neustart; Watchdog mit Meldungen und automatischen Eingriffen |
 | Anwendungen | Anwendungen überwachen, neu starten und einstellen; eine Anwendung samt ihren Einstellmöglichkeiten als Vorlage speichern und wiederverwenden |
+
+Die **Übersicht** ist die Startseite: je System eine Karte mit dem, was sein BMC, sein Betriebssystem, das Gerät über
+SNMP, die Erreichbarkeit und seine Anwendungen zuletzt gemeldet haben – was Befund hat, steht vorn. Dazu Kennzahlen,
+die offenen Störungen, die nächsten Läufe der Update-Pläne und die letzte Sicherung. Jeder sieht nur, was er auch im
+Modul sehen darf.
 
 ## Installieren
 

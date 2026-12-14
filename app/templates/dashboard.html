@@ -1,15 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ t('nav.dashboard') }} · {{ site_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
 {% block content %}
+{% set f = board.figures %}
 <div class="page-head">
   <div>
     <h1>{{ t('dash.greeting', name=user.display_name or user.username) }}</h1>
     <p class="muted">{{ t('dash.intro') }}</p>
   </div>
 </div>
-{% if open_incidents %}
-<p class="notice warn">{{ t('watch.dash_open', n=open_incidents) }} <a href="/stoerungen">{{ t('nav.incidents') }}</a></p>
-{% endif %}
 {% if backup_state and not backup_state.configured %}
 <p class="notice">{{ t('bak.dash_none') }} <a href="/admin/sicherung">{{ t('bak.dash_setup') }}</a></p>
 {% elif backup_state and backup_state.unencrypted %}
@@ -20,7 +19,76 @@
 {% if counts is not none and not counts.systems %}
 <p class="notice">{{ t('sys.dash_none') }} <a href="/admin/systeme/neu">{{ t('sys.new') }}</a></p>
 {% endif %}
+
 {% if tiles %}
+{% if board.systems %}
+<div class="stats">
+  <div class="card stat"><b>{{ f.systems }}</b><span>{{ t('dash.fig_systems') }}</span><span class="sub">{{ t('dash.fig_ok', n=f.ok) }}</span></div>
+  <div class="card stat{{ ' bad' if f.critical else ' warn' if f.warning }}"><b>{{ f.critical + f.warning }}</b><span>{{ t('dash.fig_trouble') }}</span>
+    <span class="sub">{{ t('dash.fig_trouble_parts', critical=f.critical, warning=f.warning) }}</span></div>
+  <a class="card stat{{ ' bad' if f.incidents }}" href="/stoerungen"><b>{{ f.incidents }}</b><span>{{ t('dash.fig_incidents') }}</span></a>
+  {% if f.show_updates %}
+  <a class="card stat{{ ' warn' if f.security }}" href="/systeme"><b>{{ f.updates }}</b><span>{{ t('dash.fig_updates') }}</span>
+    <span class="sub">{{ t('dash.fig_security', n=f.security) }}{% if f.reboot %} · {{ t('dash.fig_reboot', n=f.reboot) }}{% endif %}</span></a>
+  {% endif %}
+  {% if f.show_apps %}
+  <a class="card stat{{ ' bad' if f.apps_bad }}" href="/anwendungen"><b>{{ f.apps }}</b><span>{{ t('mod.anwendungen.name') }}</span>
+    <span class="sub">{{ t('dash.fig_apps_bad', n=f.apps_bad) }}</span></a>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if board.incidents %}
+<div class="section-row"><h2>{{ t('dash.incidents') }}</h2><a href="/stoerungen">{{ t('dash.incidents_all', n=board.n_incidents) }}</a></div>
+<div class="card table-card"><table class="table">
+  <tbody>
+  {% for i in board.incidents %}
+  <tr>
+    <td><b>{{ i.system_name or '–' }}</b>{% if i.maintenance %}<div class="sub">{{ t('watch.maintenance') }}</div>{% endif %}</td>
+    <td>{{ t('watch.kind_' ~ i.kind) }}{% if i.key %} {{ i.key }}{% endif %}</td>
+    <td><span class="tag level-{{ i.severity }}">{{ t('watch.severity_' ~ i.severity) }}</span></td>
+    <td class="hide-sm sub">{{ i.detail }}</td>
+    <td class="nowrap">{{ i.opened_at|dt }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+{% if board.systems %}
+<div class="section-row"><h2>{{ t('dash.systems') }}</h2></div>
+<div class="cards boards">
+  {% for s in board.systems %}
+  <div class="card board state-{{ s.step }}">
+    <div class="tile-head">
+      <h2>{{ s.name }}</h2>
+      <span class="tag level-{{ s.step }}">{{ t('dash.step_' ~ s.step) }}</span>
+    </div>
+    {% if s.group %}<p class="sub">{{ s.group }}</p>{% endif %}
+    {% for src in s.sources %}
+    <a class="src" href="{{ src.href }}">
+      <span class="dot level-{{ src.level }}" aria-hidden="true"></span>
+      <span><b>{{ t('dash.src_' ~ src.kind) }}</b> <span class="sub">{{ src.text }}</span>{% if src.facts %}<br><span class="sub">{{ src.facts|join(' · ') }}</span>{% endif %}</span>
+    </a>
+    {% else %}
+    <p class="sub">{{ t('dash.no_source') }} <a href="/admin/systeme/{{ s.id }}">{{ t('dash.setup') }}</a></p>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if board.upcoming or (board.backup and board.backup.last_ok) %}
+<div class="section-row"><h2>{{ t('dash.upcoming') }}</h2></div>
+<div class="card">
+  <div class="kv flat">
+    {% for p in board.upcoming %}<span>{{ t('plan.title') }}: <a href="/systeme/plaene">{{ p.name }}</a> <span class="sub">{{ p.systems|join(' → ') }}</span></span><b>{{ p.when.strftime('%d.%m.%Y %H:%M') }}</b>{% endfor %}
+    {% if board.backup and board.backup.last_ok %}<span>{{ t('bak.last_ok') }}</span><b>{{ board.backup.last_ok.finished_at|dt }}</b>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="section-row"><h2>{{ t('dash.modules') }}</h2></div>
 <div class="cards">
   {% for tile in tiles %}
   {% set module = tile.module %}
