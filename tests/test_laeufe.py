@@ -233,3 +233,26 @@ def test_schritt_16_mit_vorhandenen_zeilen(tmp_path, monkeypatch):
         assert (entry["update_action"], entry["check_action"], entry["update_available"]) == ("", "", None)
         assert [a["name"] for a in apps.actions(conn, 1)] == ["update"]
         assert conn.execute("SELECT apps FROM update_plans").fetchone()[0] == 0
+
+
+def test_platzhalter_statt_befehl(admin, clean, remote, calls):      # noqa: F811
+    """Steht auf dem Server noch der Platzhalter aus der Anleitung, warnt Maschinist und löst die Aktion nicht aus."""
+    sid = server(admin)
+    app_id = make(admin, "Muster-Anwendung", sid, unit=APP_UNIT, actions="cache-leeren | Zwischenspeicher leeren\nkopiert | Auf Update prüfen",
+                  check_action="kopiert")
+    shown = admin.get("{}/{}".format(URL, app_id)).text
+    good, bad = action_id(app_id, "cache-leeren"), action_id(app_id, "kopiert")
+    assert 'href="{}/{}/aktion/{}"'.format(URL, app_id, good) in shown and 'href="{}/{}/aktion/{}"'.format(URL, app_id, bad) not in shown
+    assert ">Platzhalter</span>" in shown and shown.count("der Platzhalter aus der Anleitung, nicht der Befehl") == 1 and "Jetzt prüfen" not in shown
+    form = admin.get("{}/{}/aktion/{}".format(URL, app_id, bad)).text
+    assert "der Platzhalter aus der Anleitung" in form and '<button class="btn danger">' not in form
+    calls.write_text("")
+    for path in ("aktion/{}".format(bad), "update-pruefen"):
+        r = admin.post("{}/{}/{}".format(URL, app_id, path), data={"csrf": admin.csrf}, follow_redirects=True)
+        assert "der Platzhalter aus der Anleitung" in r.text, path
+    with db.get() as conn:
+        conn.execute("DELETE FROM app_updates")
+    assert appfiles.check_due() == [] and ran(remote) == []
+    assert "starten" not in calls.read_text() and " aktion " not in calls.read_text()
+    # die gute Aktion daneben geht wie immer
+    assert tasks.run_job(int(press(admin, app_id, "cache-leeren").rsplit("/", 1)[1])) == "done"

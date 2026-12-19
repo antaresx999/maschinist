@@ -253,6 +253,13 @@ cd /opt/mailcow-dockerized || exit 1
 case $? in 0) exit 10 ;; 3) exit 0 ;; *) exit 1 ;; esac
 ```
 
+Beide Skripte müssen root gehören und ausführbar sein – sonst meldet der Lauf «Permission denied»:
+
+```
+chown root:root /usr/local/sbin/mailcow-update /usr/local/sbin/mailcow-update-pruefen
+chmod 755 /usr/local/sbin/mailcow-update /usr/local/sbin/mailcow-update-pruefen
+```
+
 In `/etc/maschinist/aktionen` stehen dann die Zeilen `mailcow-update /usr/local/sbin/mailcow-update` und
 `mailcow-pruefen /usr/local/sbin/mailcow-update-pruefen`.
 

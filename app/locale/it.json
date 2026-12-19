@@ -1365,5 +1365,7 @@
   "plan.err_app_down": "Dopo l'aggiornamento l'applicazione «{name}» non è tornata in ordine.",
   "plan.log_app": "Applicazione «{name}», incarico {job}: {result}",
   "plan.log_app_up": "«{name}» è di nuovo in ordine.",
-  "dash.fact_app_update": "aggiornamento disponibile: {names}"
+  "dash.fact_app_update": "aggiornamento disponibile: {names}",
+  "app.placeholder_short": "segnaposto",
+  "app.placeholder_text": "Sul server un'azione ha ancora «/pfad/zum/befehl» – il segnaposto delle istruzioni, non il comando. Così Maschinist non la avvia. In /etc/maschinist/aktionen sul server inserire in quella riga il comando vero."
 }

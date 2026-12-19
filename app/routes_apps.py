@@ -117,7 +117,7 @@ def detail(request: Request, app_id: int, wert: str = "", zeit: str = "", protok
         "can_write": can_write, "is_admin": user["role"] == "admin", "CERT_WARN": apps.CERT_WARN,
         "can_apps": bool(host and host["can_apps"]), "can_update": bool(host and host["can_update"]),
         "files": files, "actions": actions, "rel": rel, "can_files": bool(host and host["can_files"]),
-        "runs": runs, "can_long": bool(host and host["can_long"]),
+        "runs": runs, "can_long": bool(host and host["can_long"]), "PLACEHOLDER": apps.PLACEHOLDER,
         "reason": apps.http_reason(entry["http"])})
 
 
@@ -336,7 +336,8 @@ def _admin_action(request, app_id, action_id):
 def custom_form(request: Request, app_id: int, action_id: int):
     """Zeigt vor dem Auslösen, welchen Befehl der Server unter diesem Namen führt."""
     admin, entry, row, rel = _admin_action(request, app_id, action_id)
-    return render(request, "anwendung_aktion.html", {"entry": entry, "row": row, "command": rel["actions"].get(row["name"]), "result": None})
+    return render(request, "anwendung_aktion.html", {"entry": entry, "row": row, "command": rel["actions"].get(row["name"]), "result": None,
+                                                     "PLACEHOLDER": apps.PLACEHOLDER})
 
 
 @router.post("/{app_id}/aktion/{action_id}")
@@ -344,6 +345,9 @@ async def custom_do(request: Request, app_id: int, action_id: int):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     admin, entry, row, rel = _admin_action(request, app_id, action_id)
+    if rel["actions"].get(row["name"]) == apps.PLACEHOLDER:       # die Zeile der Anleitung, unverändert kopiert: nichts gesendet
+        flash(request, "app.placeholder_text", "error")
+        return RedirectResponse("/anwendungen/{}#aktionen".format(app_id), status_code=303)
     with db.get() as conn:
         host = hosts.state(conn, entry["system_id"])
         # Kann der Server es, läuft die Aktion dort als eigener Lauf: Sie darf dauern, und ihre Ausgabe läuft im Browser mit.
@@ -358,7 +362,7 @@ async def custom_do(request: Request, app_id: int, action_id: int):
     _note(request, "app_custom", admin, entry, "{} – {} ({}): {}".format(entry["name"], row["label"], row["name"], error or "Rückgabe {}".format(code)),
           ok=code == 0)
     await run_in_threadpool(apps.poll_system, entry["system_id"])
-    return render(request, "anwendung_aktion.html", {"entry": entry, "row": row, "command": rel["actions"].get(row["name"]),
+    return render(request, "anwendung_aktion.html", {"entry": entry, "row": row, "command": rel["actions"].get(row["name"]), "PLACEHOLDER": apps.PLACEHOLDER,
                                                      "result": {"code": code, "output": output, "error": error}})
 
 
@@ -385,6 +389,11 @@ async def check_now(request: Request, app_id: int):
         entry = _load(conn, app_id)
     if not entry["check_action"]:
         raise HTTPException(400, "error.400")
+    with db.get() as conn:
+        command = apps.releases(conn, entry["system_id"])["actions"].get(entry["check_action"])
+    if command == apps.PLACEHOLDER:
+        flash(request, "app.placeholder_text", "error")
+        return RedirectResponse("/anwendungen/{}#aktionen".format(app_id), status_code=303)
     found = await run_in_threadpool(appfiles.check_update, app_id, admin)
     with db.get() as conn:
         entry = _load(conn, app_id)

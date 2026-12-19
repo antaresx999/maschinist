@@ -102,7 +102,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
       {% for a in actions %}
       <tr>
         <td><b>{{ a.label }}</b>{% if a.name == entry.update_action %} <span class="tag grey">{{ t('app.role_update') }}</span>{% elif a.name == entry.check_action %} <span class="tag grey">{{ t('app.role_check') }}</span>{% endif %}<br><span class="sub mono wrap">{{ rel.actions[a.name] if a.name in rel.actions else a.name }}</span></td>
-        <td class="row-actions">{% if can_files and a.name in rel.actions %}<a class="btn sm" href="/anwendungen/{{ entry.id }}/aktion/{{ a.id }}">{{ t('app.custom_run') }}</a>{% elif can_files %}<span class="tag level-warning">{{ t('app.not_released_short') }}</span>{% else %}<span class="tag grey">–</span>{% endif %}</td>
+        <td class="row-actions">{% if can_files and rel.actions[a.name] == PLACEHOLDER %}<span class="tag level-warning">{{ t('app.placeholder_short') }}</span>{% elif can_files and a.name in rel.actions %}<a class="btn sm" href="/anwendungen/{{ entry.id }}/aktion/{{ a.id }}">{{ t('app.custom_run') }}</a>{% elif can_files %}<span class="tag level-warning">{{ t('app.not_released_short') }}</span>{% else %}<span class="tag grey">–</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </table>
@@ -113,7 +113,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
       {% if entry.update_checked_at %}<span>{{ t('watch.checked') }}</span><b>{{ entry.update_checked_at|dt }}</b>{% endif %}
     </div>
     {% if entry.update_detail %}<p class="sub mono wrap">{{ entry.update_detail }}</p>{% endif %}
-    {% if can_files and entry.check_action in rel.actions %}
+    {% if can_files and entry.check_action in rel.actions and rel.actions[entry.check_action] != PLACEHOLDER %}
     <form class="actions left" method="post" action="/anwendungen/{{ entry.id }}/update-pruefen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ t('app.update_check_now') }}</button></form>
     {% endif %}
     {% endif %}
@@ -135,6 +135,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
 {% else %}
 {% if actions and not can_long %}<p class="hint">{{ t('app.long_old') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>{% endif %}
 {% if rel.error %}<p class="notice warn">{{ t('app.releases_unread') }} {{ rel.error }}</p>{% endif %}
+{% if PLACEHOLDER in rel.actions.values() and actions|selectattr('name', 'in', rel.actions)|list %}{% for a in actions if rel.actions[a.name] == PLACEHOLDER %}{% if loop.first %}<p class="notice warn">{{ t('app.placeholder_text') }}</p>{% endif %}{% endfor %}{% endif %}
 {% if rel.lists.dateien == 'unsicher' or rel.lists.aktionen == 'unsicher' %}<p class="notice warn">{{ t('app.list_unsafe') }}</p>{% endif %}
 {% if rel.checked_at and (missing_files or missing_actions) %}
 <div class="card steps">
@@ -143,7 +144,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
   <pre class="log wrap">install -d -m 755 /etc/maschinist
 {% if missing_files %}{% for f in missing_files %}echo '{{ f.path }}' &gt;&gt; /etc/maschinist/dateien
 {% endfor %}chown root:root /etc/maschinist/dateien && chmod 644 /etc/maschinist/dateien
-{% endif %}{% if missing_actions %}{% for a in missing_actions %}echo '{{ a.name }} /pfad/zum/befehl' &gt;&gt; /etc/maschinist/aktionen
+{% endif %}{% if missing_actions %}{% for a in missing_actions %}echo '{{ a.name }} {{ PLACEHOLDER }}' &gt;&gt; /etc/maschinist/aktionen
 {% endfor %}chown root:root /etc/maschinist/aktionen && chmod 644 /etc/maschinist/aktionen
 {% endif %}</pre>
   <p class="hint">{{ t('app.release2_hint') }}</p>

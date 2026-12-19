@@ -1365,5 +1365,7 @@
   "plan.err_app_down": "After its update the application “{name}” is not back in order.",
   "plan.log_app": "Application “{name}”, job {job}: {result}",
   "plan.log_app_up": "“{name}” is back in order.",
-  "dash.fact_app_update": "update available: {names}"
+  "dash.fact_app_update": "update available: {names}",
+  "app.placeholder_short": "placeholder",
+  "app.placeholder_text": "On the server, an action still has “/pfad/zum/befehl” – the placeholder from the instructions, not the command. Maschinist does not trigger it like that. In /etc/maschinist/aktionen on the server, put the real command on that line."
 }

@@ -113,7 +113,8 @@ FILES = {APP_CONF: "# Muster-Anwendung – Größe geprüft\nport = 8080\npasswo
          "/etc/muster-app/bild.bin": b"\x89PNG\x00\x01\x02",
          "/etc/muster-app/fehlt.conf": None}
 ACTIONS = {"cache-leeren": "/usr/local/bin/muster-app cache --leeren=alles", "kaputt": "/bin/false", "lange-sache": "sleep 600",
-           "app-update": "/usr/local/sbin/muster-app-update", "app-pruefen": "/usr/local/sbin/muster-app-update --pruefen"}
+           "app-update": "/usr/local/sbin/muster-app-update", "app-pruefen": "/usr/local/sbin/muster-app-update --pruefen",
+           "kopiert": "/pfad/zum/befehl"}       # die Zeile der Anleitung, kopiert, ohne den Befehl einzusetzen
 # Was eine Aktion ausgibt, wenn sie als eigener Lauf läuft – in kleinen Stücken wie die Ausgabe eines Updates
 ACTION_LOG = "== {name}\nSchritt 1 von 3 – Größe geprüft\nSchritt 2 von 3\n[ende]\nSchritt 3 von 3\nfertig\n"
 

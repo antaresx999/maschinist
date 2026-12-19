@@ -267,7 +267,8 @@ def check_due():
         due = []
         for row in rows:
             host = hosts.state(conn, row["system_id"])
-            if host and host["can_files"] and row["check_action"] in apps.releases(conn, row["system_id"])["actions"]:
+            command = apps.releases(conn, row["system_id"])["actions"].get(row["check_action"])
+            if host and host["can_files"] and command and command != apps.PLACEHOLDER:
                 due.append(row["id"])
     for app_id in due:
         tasks.spawn(check_update, app_id)

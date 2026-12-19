@@ -1365,5 +1365,7 @@
   "plan.err_app_down": "Après sa mise à jour, l'application «{name}» n'est pas revenue en ordre.",
   "plan.log_app": "Application «{name}», tâche {job}: {result}",
   "plan.log_app_up": "«{name}» est de nouveau en ordre.",
-  "dash.fact_app_update": "mise à jour disponible: {names}"
+  "dash.fact_app_update": "mise à jour disponible: {names}",
+  "app.placeholder_short": "paramètre fictif",
+  "app.placeholder_text": "Sur le serveur, une action porte encore «/pfad/zum/befehl» – l'exemple des instructions, pas la commande. Maschinist ne la lance pas ainsi. Dans /etc/maschinist/aktionen sur le serveur, mettre la vraie commande sur cette ligne."
 }

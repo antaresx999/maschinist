@@ -21,12 +21,13 @@
     <span>{{ t('audit.system') }}</span><b>{{ entry.system_name }}</b>
     <span>{{ t('app.custom_name') }}</span><b class="mono">{{ row.name }}</b>
   </div>
-  {% if command %}<p class="hint">{{ t('app.custom_command') }}</p><pre class="log mono wrap">{{ command }}</pre>
+  {% if command == PLACEHOLDER %}<p class="notice warn">{{ t('app.placeholder_text') }}</p>
+  {% elif command %}<p class="hint">{{ t('app.custom_command') }}</p><pre class="log mono wrap">{{ command }}</pre>
   {% else %}<p class="notice warn">{{ t('app.custom_unknown') }}</p>{% endif %}
   <p class="hint">{{ t('upd.act_logged') }}</p>
   <div class="actions">
     <a class="btn" href="/anwendungen/{{ entry.id }}">{{ t('users.cancel') }}</a>
-    <button class="btn danger">{{ t('app.custom_run') }}</button>
+    {% if command != PLACEHOLDER %}<button class="btn danger">{{ t('app.custom_run') }}</button>{% endif %}
   </div>
 </form>
 {% endif %}

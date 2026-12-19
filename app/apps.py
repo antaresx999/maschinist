@@ -33,6 +33,9 @@ NAME_MAX, TEXT_MAX = 60, 200
 UNITS_MAX = 20                  # so viele Dienste fragt Maschinist in einem Aufruf ab
 EXTRAS_MAX = 20                 # so viele Dateien und so viele Aktionen hat eine Anwendung höchstens
 PATH_MAX, LABEL_MAX = 400, 60
+# Dieser Befehl steht in der Anleitung zum Freigeben einer Aktion, an der Stelle des echten. Steht er so auf dem Server,
+# hat jemand die Zeile kopiert, ohne ihn zu ersetzen – eine solche Aktion löst Maschinist nicht aus.
+PLACEHOLDER = "/pfad/zum/befehl"
 
 _lock = threading.Lock()
 _busy = set()
