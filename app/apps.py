@@ -67,15 +67,25 @@ def save(conn, app_id, form):
     if not unit and not url:
         raise Invalid("app.err_nothing")
     files, actions = parse_files(form.get("files")), parse_actions(form.get("actions"))
+    roles = []          # welche ihrer Aktionen die Anwendung aktualisiert und welche prüft, ob ein Update bereitsteht
+    for field in ("update_action", "check_action"):
+        role = str(form.get(field) or "").strip()
+        if role and role not in [action for action, _ in actions]:
+            raise Invalid("app.err_role", name=role[:40])
+        roles.append(role)
     values = (system_id, name, unit, url, str(form.get("expect_text") or "").strip()[:TEXT_MAX], 1 if form.get("verify") == "1" else 0,
-              str(form.get("note") or "").strip()[:2000])
+              str(form.get("note") or "").strip()[:2000], roles[0], roles[1])
     before = get(conn, app_id) if app_id else None
     if conn.execute("SELECT 1 FROM apps WHERE name=? AND id IS NOT ?", (name, app_id)).fetchone():
         raise Invalid("app.err_exists", name=name)
     if app_id is None:
-        app_id = conn.execute("INSERT INTO apps (system_id, name, unit, url, expect_text, verify, note) VALUES (?,?,?,?,?,?,?)", values).lastrowid
+        app_id = conn.execute("INSERT INTO apps (system_id, name, unit, url, expect_text, verify, note, update_action, check_action) "
+                              "VALUES (?,?,?,?,?,?,?,?,?)", values).lastrowid
     else:
-        conn.execute("UPDATE apps SET system_id=?, name=?, unit=?, url=?, expect_text=?, verify=?, note=? WHERE id=?", values + (app_id,))
+        conn.execute("UPDATE apps SET system_id=?, name=?, unit=?, url=?, expect_text=?, verify=?, note=?, update_action=?, check_action=? "
+                     "WHERE id=?", values + (app_id,))
+        if before and (before["check_action"], before["system_id"]) != (roles[1], system_id):     # die Prüfung galt einer anderen Aktion
+            conn.execute("DELETE FROM app_updates WHERE app_id=?", (app_id,))
         if before and (before["name"], before["system_id"]) != (name, system_id):     # unter dem alten Namen offene Störungen enden
             watch.close_key(conn, before["system_id"], watch.APP_KINDS, before["name"])
         conn.execute("DELETE FROM app_state WHERE app_id=?", (app_id,))               # der Stand gehörte zu den alten Angaben
@@ -404,8 +414,10 @@ def log(entry, lines=LOG_LINES):
 
 SELECT = ("SELECT a.*, s.name AS system_name, st.checked_at, st.unit AS unit_json, st.unit_error, st.http AS http_json, "
           "strftime('%s','now') - strftime('%s', st.checked_at) AS age, "
-          "EXISTS (SELECT 1 FROM accesses x WHERE x.system_id=a.system_id AND x.kind='ssh') AS has_ssh "
-          "FROM apps a JOIN systems s ON s.id=a.system_id LEFT JOIN app_state st ON st.app_id=a.id ")
+          "EXISTS (SELECT 1 FROM accesses x WHERE x.system_id=a.system_id AND x.kind='ssh') AS has_ssh, "
+          "up.checked_at AS update_checked_at, up.available AS update_available, up.detail AS update_detail "
+          "FROM apps a JOIN systems s ON s.id=a.system_id LEFT JOIN app_state st ON st.app_id=a.id "
+          "LEFT JOIN app_updates up ON up.app_id=a.id ")
 
 
 def _shape(row):

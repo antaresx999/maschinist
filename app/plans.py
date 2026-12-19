@@ -8,6 +8,8 @@ lässt je Server dasselbe laufen wie das Einspielen von Hand (``updates``), mit 
 - Nach dem Ende des Wartungsfensters beginnt er keinen weiteren Server; ein laufendes Update läuft zu Ende.
 - Neu gestartet wird nur, wenn der Plan es erlaubt und der Server es nach dem Update verlangt. Dann wartet der Plan,
   bis der Server wieder antwortet, bevor der nächste drankommt.
+- Auf Wunsch aktualisiert der Plan danach die Anwendungen des Servers: Jede, die eine Aktion dafür nennt, läuft der
+  Reihe nach; der Plan wartet, bis ihr Dienst wieder läuft und ihre Adresse antwortet. Erst dann kommt der nächste Server.
 
 Die Uhrzeit des Zeitplans ist die Zeit des Rechners, auf dem Maschinist läuft.
 """
@@ -18,7 +20,7 @@ import time
 from datetime import datetime, timedelta
 from datetime import time as clock
 
-from . import audit, config, db, hosts, i18n, notify, ssh, tasks, updates
+from . import appfiles, apps, audit, config, db, hosts, i18n, notify, ssh, tasks, updates
 
 KIND = "update_plan"
 MODES = ("alles", "sicherheit", "voll")
@@ -29,6 +31,9 @@ REBOOT_POLL = 10                # Sekunden zwischen zwei Blicken, ob er wieder d
 REBOOT_PATIENCE = 900           # so lange wartet der Plan auf ihn
 MAINTENANCE = 20                # Minuten, die ein Server beim Neustart als «in Wartung» gilt
 WAIT = 2                        # Sekunden zwischen zwei Blicken auf einen Auftrag, den der Zeitgeber ausführt
+APP_MAINTENANCE = 60            # Minuten, die ein Server höchstens als «in Wartung» gilt, während seine Anwendungen aktualisiert werden
+APP_PATIENCE = 300              # so lange wartet der Plan, bis eine Anwendung nach ihrem Update wieder in Ordnung ist
+APP_POLL = 10                   # Sekunden zwischen zwei Blicken darauf
 
 
 class Invalid(ValueError):
@@ -121,14 +126,14 @@ def save(conn, plan_id, form):
         raise Invalid("plan.err_window")
     notice = form.get("notify") if form.get("notify") in NOTIFY else "fehler"
     values = (name, mode, json.dumps(order), 1 if form.get("reboot") == "1" else 0, 1 if form.get("keep_going") == "1" else 0,
-              notice, 1 if scheduled else 0, ",".join(str(d) for d in days), start, int(window))
+              notice, 1 if scheduled else 0, ",".join(str(d) for d in days), start, int(window), 1 if form.get("apps") == "1" else 0)
     try:
         if plan_id is None:
             plan_id = conn.execute("INSERT INTO update_plans (name, mode, systems, reboot, keep_going, notify, scheduled, days, start_at, "
-                                   "window_min) VALUES (?,?,?,?,?,?,?,?,?,?)", values).lastrowid
+                                   "window_min, apps) VALUES (?,?,?,?,?,?,?,?,?,?,?)", values).lastrowid
         else:
             conn.execute("UPDATE update_plans SET name=?, mode=?, systems=?, reboot=?, keep_going=?, notify=?, scheduled=?, days=?, "
-                         "start_at=?, window_min=? WHERE id=?", values + (plan_id,))
+                         "start_at=?, window_min=?, apps=? WHERE id=?", values + (plan_id,))
     except sqlite3.IntegrityError:
         raise Invalid("plan.err_duplicate")
     # Liegt «jetzt» schon im Fenster, gilt es als erledigt: Ein eben gespeicherter Plan beginnt nicht von selbst sofort.
@@ -162,7 +167,7 @@ def start(conn, entry, user=None, until=None):
     ist es dessen Nummer. ``until``: das Ende des Wartungsfensters als Zeitpunkt (Sekunden) – oder None."""
     return running(conn, entry["id"]) or tasks.submit(conn, KIND, title=entry["name"], user=user, params={
         "plan_id": entry["id"], "name": entry["name"], "mode": entry["mode"], "systems": entry["systems"], "reboot": bool(entry["reboot"]),
-        "keep_going": bool(entry["keep_going"]), "notify": entry["notify"], "until": until})
+        "keep_going": bool(entry["keep_going"]), "notify": entry["notify"], "until": until, "apps": bool(entry["apps"])})
 
 
 @tasks.every(30, "update-plaene")
@@ -222,9 +227,74 @@ def _await_return(system_id, sent):
     return False
 
 
+def _await_health(app_id, system_id):
+    """Wartet, bis die Anwendung nach ihrem Update wieder in Ordnung ist: Ihr Dienst läuft, ihre Adresse antwortet."""
+    deadline = time.time() + APP_PATIENCE
+    while True:
+        try:
+            apps.poll_system(system_id)
+        except Exception:               # die nächste Runde fragt wieder
+            pass
+        with db.get() as conn:
+            entry = apps.get(conn, app_id)
+        if entry and entry["level"] in ("ok", "warning"):
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(APP_POLL)
+
+
+def _apps(system_id, params, runner, write):
+    """Die Anwendungen eines Servers aktualisieren – jede, die eine Aktion dafür nennt, der Reihe nach. Gibt None
+    zurück, wenn es gelang, sonst den Grund. Solange gilt der Server als in Wartung: Dass ein Dienst während seines
+    Updates steht, ist keine Störung."""
+    with db.get() as conn:
+        todo = [a for a in apps.overview(conn) if a["system_id"] == system_id and a["update_action"]]
+        host = hosts.state(conn, system_id)
+        before = conn.execute("SELECT maintenance_until FROM systems WHERE id=?", (system_id,)).fetchone()
+    if not todo:
+        return None
+    if not host or not host["can_long"]:
+        return _t("plan.err_app_old")
+    with db.get() as conn:
+        conn.execute("UPDATE systems SET maintenance_until=datetime('now', ?) WHERE id=? AND (maintenance_until IS NULL OR "
+                     "maintenance_until < datetime('now', ?))", ("+{} minutes".format(APP_MAINTENANCE), system_id, "+{} minutes".format(APP_MAINTENANCE)))
+    problem = None
+    try:
+        for entry in todo:
+            with db.get() as conn:
+                row = next((a for a in apps.actions(conn, entry["id"]) if a["name"] == entry["update_action"]), None)
+                job_id = appfiles.start_run(conn, runner, entry, row) if row else None
+            if not job_id:
+                problem = _t("plan.err_app", name=entry["name"], reason=_t("upd.err_gone"))
+                break
+            state, result = _await_job(job_id)
+            write(_t("plan.log_app", name=entry["name"], job=job_id, result=result or state))
+            if state != "done":
+                problem = _t("plan.err_app", name=entry["name"], reason=result or state)
+                break
+            if not _await_health(entry["id"], system_id):
+                problem = _t("plan.err_app_down", name=entry["name"])
+                break
+            write(_t("plan.log_app_up", name=entry["name"]))
+    finally:                            # die Wartung endet, wie sie vorher stand – eine Störung danach wird wieder gemeldet
+        with db.get() as conn:
+            conn.execute("UPDATE systems SET maintenance_until=? WHERE id=?", (before[0] if before else None, system_id))
+    return problem
+
+
 def _one(system_id, params, runner, write):
-    """Ein Server des Plans: einspielen und, wenn erlaubt und nötig, neu starten. Gibt None zurück, wenn es gelang,
-    sonst den Grund."""
+    """Ein Server des Plans: das Betriebssystem und, wenn der Plan es verlangt, danach seine Anwendungen. Gibt None
+    zurück, wenn es gelang, sonst den Grund."""
+    problem = _os(system_id, params, runner, write)
+    if problem or not params.get("apps"):
+        return problem
+    return _apps(system_id, params, runner, write)
+
+
+def _os(system_id, params, runner, write):
+    """Das Betriebssystem eines Servers: einspielen und, wenn erlaubt und nötig, neu starten. Gibt None zurück, wenn es
+    gelang, sonst den Grund."""
     mode = params["mode"]
     with db.get() as conn:
         entry = hosts.state(conn, system_id)

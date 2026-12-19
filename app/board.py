@@ -82,6 +82,9 @@ def _apps(entries, t):
     worst = max(entries, key=lambda e: RANK.get(e["level"], 1))
     bad = [e["name"] for e in entries if RANK.get(e["level"], 1) >= 2]
     facts = [t("dash.fact_apps", n=len(entries))] + bad[:4]
+    waiting = [e["name"] for e in entries if e.get("update_available") == 1]
+    if waiting:
+        facts.append(t("dash.fact_app_update", names=", ".join(waiting[:4])))
     href = "/anwendungen/{}".format(entries[0]["id"]) if len(entries) == 1 else "/anwendungen"
     return {"kind": "apps", "level": worst["level"], "text": t("app.level_" + worst["level"]), "href": href, "facts": facts}
 

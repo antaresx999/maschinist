@@ -75,7 +75,7 @@ def test_lesung_lesen():
     assert data["mem"] == {"total": 32768000, "available": 24576000, "percent": 25.0, "swap": 4096000, "swap_percent": 0.0}
     # der ZFS-Pool zuerst, mit seinem Namen; dann die Dateisysteme nach Einhängepunkt – auch mit Leerzeichen
     assert [d["mount"] for d in data["disks"]] == ["tank", "/", "/boot/efi", "/mnt/ablage mit leerzeichen", "/srv"]
-    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 9)
+    assert (data["disks"][0]["type"], data["disks"][0]["percent"], data["script"]) == ("zpool", 60.0, 10)
     root = data["disks"][1]
     assert (root["source"], root["type"], root["size"], root["percent"]) == ("/dev/sda2", "ext4", 102400000, 42.1)
     assert data["failed"] == [] and hosts.level_of(data) == ("ok", [])

@@ -44,7 +44,9 @@ VERBS = {"lesen": None, "updates": None, "listen": None, "neustart": None, "frei
          "protokoll": re.compile(UNIT.pattern + r"( [0-9]{1,3})?"),
          # eine freigegebene Datei lesen oder – mit der Prüfsumme der Fassung, die ersetzt wird – neu schreiben; eine Aktion auslösen
          "datei": re.compile("lesen " + FILE.pattern + "|schreiben " + FILE.pattern + " [0-9a-f]{64}"),
-         "aktion": ACTION}
+         "aktion": ACTION,
+         # dieselbe Aktion als eigener Lauf auf dem Server (für alles, was länger dauert) und sein Stand ab einer Stelle
+         "starten": ACTION, "verlauf": re.compile(ACTION.pattern + " [0-9]{1,12}")}
 LOCKED, BUSY = 65, 75           # Rückgaben des Programms auf dem Server: nicht freigegeben; es läuft gerade ein Update
 UNLISTED = 67                   # der Dienst, die Datei oder die Aktion steht auf dem Server nicht in der Liste der Freigaben
 CHANGED, NOFILE = 68, 72        # die Datei hat sich inzwischen geändert; es gibt sie nicht als gewöhnliche Datei (oder sie ist zu gross)

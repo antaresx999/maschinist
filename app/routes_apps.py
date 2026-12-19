@@ -7,7 +7,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import appfiles, apps, audit, charts, db, hosts, metrics, modules, ssh, systems
+from . import appfiles, apps, audit, charts, db, hosts, metrics, modules, ssh, systems, tasks
 from .routes_hosts import duration, size
 from .security import require_csrf
 from .web import client_ip, flash, render, require_admin, require_module, tr
@@ -96,6 +96,7 @@ def detail(request: Request, app_id: int, wert: str = "", zeit: str = "", protok
         is_admin = user["role"] == "admin"      # Dateien und Aktionen sind Sache der Administratoren
         files, actions = (apps.files(conn, app_id), apps.actions(conn, app_id)) if is_admin else ([], [])
         rel = apps.releases(conn, entry["system_id"])
+        runs = appfiles.recent(conn, app_id) if is_admin else []
     chart = charts.line(points, now - metrics.RANGES[span][0], now, (), metric, floor=0)
     lines, log_error = None, ""
     # Das Protokoll kann Vertrauliches enthalten: nur mit Schreibrecht, und das Lesen steht im Protokoll von Maschinist.
@@ -116,6 +117,7 @@ def detail(request: Request, app_id: int, wert: str = "", zeit: str = "", protok
         "can_write": can_write, "is_admin": user["role"] == "admin", "CERT_WARN": apps.CERT_WARN,
         "can_apps": bool(host and host["can_apps"]), "can_update": bool(host and host["can_update"]),
         "files": files, "actions": actions, "rel": rel, "can_files": bool(host and host["can_files"]),
+        "runs": runs, "can_long": bool(host and host["can_long"]),
         "reason": apps.http_reason(entry["http"])})
 
 
@@ -342,6 +344,12 @@ async def custom_do(request: Request, app_id: int, action_id: int):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     admin, entry, row, rel = _admin_action(request, app_id, action_id)
+    with db.get() as conn:
+        host = hosts.state(conn, entry["system_id"])
+        # Kann der Server es, läuft die Aktion dort als eigener Lauf: Sie darf dauern, und ihre Ausgabe läuft im Browser mit.
+        job_id = appfiles.start_run(conn, admin, entry, row) if host and host["can_long"] else None
+    if job_id:
+        return RedirectResponse("/anwendungen/{}/lauf/{}".format(app_id, job_id), status_code=303)
     code, output, error = None, "", ""
     try:
         code, output = await run_in_threadpool(appfiles.run_action, entry, row["name"])
@@ -352,3 +360,36 @@ async def custom_do(request: Request, app_id: int, action_id: int):
     await run_in_threadpool(apps.poll_system, entry["system_id"])
     return render(request, "anwendung_aktion.html", {"entry": entry, "row": row, "command": rel["actions"].get(row["name"]),
                                                      "result": {"code": code, "output": output, "error": error}})
+
+
+@router.get("/{app_id}/lauf/{job_id}")
+def run_page(request: Request, app_id: int, job_id: int):
+    """Der Lauf einer Aktion mit seiner Ausgabe; solange er läuft, lädt sich die Seite alle paar Sekunden neu."""
+    require_admin(request)
+    with db.get() as conn:
+        entry = _load(conn, app_id)
+        job = tasks.job(conn, job_id)
+    if not job or job["kind"] != appfiles.KIND or appfiles.json.loads(job["params"] or "{}").get("app_id") != app_id:
+        raise HTTPException(404, "error.404")
+    return render(request, "anwendung_lauf.html", {"entry": entry, "job": job, "busy": job["state"] in ("queued", "running"),
+                                                   "timer": tasks.running()})
+
+
+@router.post("/{app_id}/update-pruefen")
+async def check_now(request: Request, app_id: int):
+    """Fragt den Server jetzt, ob ein Update der Anwendung bereitsteht – über die Aktion, die die Anwendung dafür nennt."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    admin = require_admin(request)
+    with db.get() as conn:
+        entry = _load(conn, app_id)
+    if not entry["check_action"]:
+        raise HTTPException(400, "error.400")
+    found = await run_in_threadpool(appfiles.check_update, app_id, admin)
+    with db.get() as conn:
+        entry = _load(conn, app_id)
+    if found is None:
+        flash(request, "upd.failed", "error", reason=entry["update_detail"] or "–")
+    else:
+        flash(request, "app.update_yes" if found else "app.update_no")
+    return RedirectResponse("/anwendungen/{}#aktionen".format(app_id), status_code=303)

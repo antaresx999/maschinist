@@ -36,6 +36,8 @@
     <legend>{{ t('plan.behaviour') }}</legend>
     <label class="check"><input type="checkbox" name="reboot" value="1"{{ ' checked' if v.reboot }}> {{ t('plan.reboot') }}</label>
     <p class="hint">{{ t('plan.reboot_hint') }}</p>
+    <label class="check"><input type="checkbox" name="apps" value="1"{{ ' checked' if v.apps }}> {{ t('plan.apps') }}</label>
+    <p class="hint">{{ t('plan.apps_hint') }}</p>
     <label class="check"><input type="checkbox" name="keep_going" value="1"{{ ' checked' if v.keep_going }}> {{ t('plan.keep_going') }}</label>
     <label class="narrow-field">{{ t('plan.notify') }}
       <select name="notify">{% for n in NOTIFY %}<option value="{{ n }}"{{ ' selected' if v.notify == n }}>{{ t('plan.notify_' ~ n) }}</option>{% endfor %}</select></label>

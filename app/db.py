@@ -448,7 +448,23 @@ ALTER TABLE app_templates ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE app_templates ADD COLUMN actions TEXT NOT NULL DEFAULT '[]';
 """
 
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15]
+V16 = """
+-- Updates von Anwendungen: Eine Anwendung nennt die Aktion, die sie aktualisiert, und die, die prüft, ob ein Update
+-- bereitsteht (beides Namen ihrer eigenen Aktionen; leer: keine). app_updates hält das Ergebnis der letzten Prüfung
+-- fest: available 1 (Update steht bereit), 0 (aktuell) oder NULL (die Prüfung ist gescheitert, detail nennt den Grund).
+-- Ein Update-Plan mit apps=1 aktualisiert nach dem Betriebssystem auch die Anwendungen des Servers.
+ALTER TABLE apps ADD COLUMN update_action TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN check_action TEXT NOT NULL DEFAULT '';
+CREATE TABLE app_updates (
+    app_id     INTEGER PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    available  INTEGER,
+    detail     TEXT NOT NULL DEFAULT ''
+);
+ALTER TABLE update_plans ADD COLUMN apps INTEGER NOT NULL DEFAULT 0;
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16]
 
 
 def connect():

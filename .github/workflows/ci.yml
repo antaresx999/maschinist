@@ -225,6 +225,40 @@ jobs:
           grep -qx 'aktionen=unsicher' frei2.txt && grep -qx 'dateien=unsicher' frei2.txt
           test "$(grep -c 'probe-zeit' frei2.txt)" = 0
           sudo chmod 644 /etc/maschinist/aktionen /etc/maschinist/dateien
+      - name: Aktion als eigener Lauf
+        run: |
+          ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
+          code() { set +e; ask "$1" > /dev/null 2>&1 < /dev/null; echo $?; set -e; }
+          fertig() { for n in $(seq 1 30); do ask "verlauf $1 0" > "$2"; if grep -qx 'laeuft=0' "$2"; then return 0; fi; sleep 1; done; return 1; }
+          printf '%s\n' 'probe-lang sh -c "echo eins; sleep 4; echo zwei"' 'probe-schief sh -c "echo drei $HOME; exit 4"' | sudo tee -a /etc/maschinist/aktionen > /dev/null
+          test "$(sudo stat -c '%U %a' /etc/maschinist/aktionen)" = "root 644"
+          # noch nie gelaufen
+          ask "verlauf probe-lang 0" | grep -qx 'auftrag='
+          test "$(code 'starten gibt-es-nicht')" = 67
+          ask "starten probe-lang" | tee lang1.txt
+          grep -qx 'neu=1' lang1.txt
+          lauf=$(sed -n 's/^auftrag=//p' lang1.txt)
+          # sie läuft als eigener Dienst: kein zweiter Start, und solange kein Neustart
+          systemctl is-active maschinist-aktion-probe-lang.service
+          ask "starten probe-lang" | tee lang2.txt
+          grep -qx 'neu=0' lang2.txt && grep -qx "auftrag=$lauf" lang2.txt
+          ask "verlauf probe-lang 0" | tee lang3.txt
+          grep -qx 'laeuft=1' lang3.txt && grep -qx 'eins' lang3.txt
+          test "$(code neustart)" = 75
+          fertig probe-lang lang4.txt
+          cat lang4.txt
+          grep -qx "auftrag=$lauf" lang4.txt && grep -qx 'rueckgabe=0' lang4.txt && grep -qx 'eins' lang4.txt && grep -qx 'zwei' lang4.txt
+          # ab einer Stelle: nur, was danach kam
+          ask "verlauf probe-lang 5" | tee lang5.txt
+          grep -qx 'zwei' lang5.txt
+          test "$(grep -cx 'eins' lang5.txt)" = 0
+          # ein Befehl, der scheitert, nennt seine Rückgabe
+          ask "starten probe-schief" | grep -qx 'neu=1'
+          fertig probe-schief schief.txt
+          grep -qx 'rueckgabe=4' schief.txt && grep -qx 'drei /root' schief.txt      # mit dem Heimverzeichnis von root, wie an der Konsole
+          # die Ausgaben der Läufe liegen nur für root lesbar
+          test "$(sudo stat -c '%a' /var/lib/maschinist-pflegen)" = 700
+          test "$(sudo ls /var/lib/maschinist-pflegen | grep -c '^aktion-probe-lang-.*\.log$')" = 1
       - name: Paketlisten neu laden
         run: |
           ask() { sudo -u maschinist env SSH_ORIGINAL_COMMAND="$1" /usr/local/bin/maschinist-lesen; }
@@ -361,6 +395,12 @@ jobs:
           assert head["rueckgabe"] == "0" and head["sha256"] == appfiles.sha256(b"port = 9090\n") and output == "", head
           assert updates.parse_reply(open("aktion2.txt", encoding="utf-8").read(), "aktion") == ({"rueckgabe": "3"}, "schief\n")
           print("Freigaben des Servers:", rel)
+          head, output = updates.parse_reply(open("lang4.txt", encoding="utf-8").read(), "verlauf")
+          assert head["laeuft"] == "0" and head["rueckgabe"] == "0" and head["bis"] == head["gesamt"] == "10" and output == "eins\nzwei\n", (head, output)
+          assert updates.parse_reply(open("lang5.txt", encoding="utf-8").read(), "verlauf")[1] == "zwei\n"
+          assert updates.parse_reply(open("lang1.txt", encoding="utf-8").read(), "starten")[0]["neu"] == "1"
+          head, output = updates.parse_reply(open("schief.txt", encoding="utf-8").read(), "verlauf")
+          assert head["rueckgabe"] == "4" and output == "drei /root\n", (head, output)
           assert updates.parse_reply(open("dienst1.txt", encoding="utf-8").read(), "dienst")[0]["zustand"] == "failed"
           assert "== Aufräumen" in updates.parse_reply(open("putzen.txt", encoding="utf-8", errors="replace").read(), "stand")[1]
           print("gelesen:", len(output), "Zeichen von apt;", len(found["packages"]), "Pakete standen aus, davon hielte apt",

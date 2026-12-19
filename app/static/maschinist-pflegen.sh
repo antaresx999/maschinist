@@ -28,8 +28,12 @@
 #   aktion <Name>                  eine Aktion auslösen – nur, wenn sie in /etc/maschinist/aktionen steht: je Zeile ein
 #                                  Name und dahinter der Befehl. Den Befehl legt allein diese Liste fest; Maschinist
 #                                  nennt nur den Namen. Er läuft als root, höchstens 110 Sekunden.
+#   starten <Name>                 dieselbe Aktion als eigener Dienst von systemd: Sie läuft zu Ende, auch wenn die
+#                                  Verbindung abbricht, und darf bis zu zwei Stunden dauern – für das Update einer
+#                                  Anwendung. Läuft sie schon, wird keine zweite gestartet.
+#   verlauf <Name> <Stelle>        Stand des jüngsten Laufs dieser Aktion und seine Ausgabe ab der genannten Stelle
 #   stand <Stelle>                 Stand dieses Laufs und seine Ausgabe ab der genannten Stelle (in Bytes)
-#   neustart                       Neustart in drei Sekunden – nicht, solange ein Lauf im Gang ist
+#   neustart                       Neustart in drei Sekunden – nicht, solange ein Update oder eine Aktion läuft
 #
 # Beim Einspielen bleiben eigene Konfigurationsdateien, wie sie sind; Rückfragen der Pakete gibt es keine.
 # «alles» entfernt keine Pakete (upgrade mit neuen Paketen) – ausser unter Proxmox, das «dist-upgrade» verlangt.
@@ -42,7 +46,7 @@
 #
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=6
+VERSION=7
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -53,6 +57,7 @@ LISTE=/etc/maschinist/dienste
 DATEIEN=/etc/maschinist/dateien
 AKTIONEN=/etc/maschinist/aktionen
 GROESSE=262144      # grösser ist keine Konfigurationsdatei
+LANGE=7200          # so viele Sekunden hat eine Aktion, die als eigener Dienst läuft
 UNIT=maschinist-update
 SELF=/usr/local/sbin/maschinist-pflegen
 STUECK=65536        # so viel Ausgabe geht höchstens in einer Antwort hinaus
@@ -126,8 +131,15 @@ case "$#:$verb" in
         dateiname "$3" || deny
         case "$4" in *[!0-9a-f]*) deny ;; esac
         [ "${#4}" -eq 64 ] || deny ;;
-    2:aktion)
+    2:aktion|2:starten)
         aktionsname "$arg" || deny ;;
+    3:verlauf)
+        aktionsname "$arg" || deny
+        case "$3" in ''|*[!0-9]*) deny ;; esac
+        [ "${#3}" -le 12 ] || deny ;;
+    3:_aktion)      # so ruft sich das Programm selbst auf, als Dienst von systemd
+        case "$2" in ''|*[!0-9-]*) deny ;; esac
+        aktionsname "$3" || deny ;;
     3:_lauf)        # so ruft sich das Programm selbst auf, als Dienst von systemd
         case "$2" in ''|*[!0-9-]*) deny ;; esac
         case "$3" in alles|sicherheit|voll|aufraeumen) ;; *) deny ;; esac ;;
@@ -216,15 +228,106 @@ if [ "$verb" = datei ]; then
     exit 0
 fi
 
-if [ "$verb" = aktion ]; then
-    befehl=
-    if sicher "$AKTIONEN"; then
-        befehl=$(awk -v name="$arg" '$1 == name && NF >= 2 { sub(/^[ \t]*[^ \t]+[ \t]+/, ""); print; exit }' "$AKTIONEN")
+# Der Befehl einer Aktion, wie ihn die Liste dieses Servers festlegt – leer, wenn sie dort nicht steht oder die Liste nicht zählt
+befehl_von() {
+    sicher "$AKTIONEN" || return 0
+    awk -v name="$1" '$1 == name && NF >= 2 { sub(/^[ \t]*[^ \t]+[ \t]+/, ""); print; exit }' "$AKTIONEN"
+}
+
+# Stand eines Laufs und seine Ausgabe ab einer Stelle: Kennung, Datei der Ausgabe, Dienst von systemd, Stelle
+zeige_lauf() {
+    log="$DIR/$2-$1.log"
+    size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
+    size=${size:-0}
+    echo "auftrag=$1"
+    if [ -r "$DIR/$2-$1.ende" ]; then
+        echo "laeuft=0"
+        echo "rueckgabe=$(cat "$DIR/$2-$1.ende")"
+    elif systemctl is-active --quiet "$3.service"; then
+        echo "laeuft=1"
+    else                    # weder fertig noch im Gang: etwa durch einen Neustart mittendrin
+        echo "laeuft=0"
+        echo "rueckgabe=abgebrochen"
     fi
+    from=$4
+    [ "$from" -le "$size" ] || from=$size
+    left=$((size - from))
+    [ "$left" -le "$STUECK" ] || left=$STUECK
+    echo "bis=$((from + left))"
+    echo "gesamt=$size"
+    echo "[ausgabe]"
+    if [ "$left" -gt 0 ]; then tail -c "+$((from + 1))" "$log" | head -c "$left"; fi
+    echo
+    echo "[ende]"
+}
+
+if [ "$verb" = aktion ] || [ "$verb" = starten ]; then
+    befehl=$(befehl_von "$arg")
     if [ -z "$befehl" ]; then
         echo "maschinist-pflegen: Die Aktion $arg ist auf diesem Server nicht freigegeben (steht nicht in $AKTIONEN)." >&2
         exit 67
     fi
+fi
+
+if [ "$verb" = starten ]; then
+    mkdir -p "$DIR" && chmod 700 "$DIR" || exit 73
+    dienst="maschinist-aktion-$arg"
+    if systemctl is-active --quiet "$dienst.service" && [ -r "$DIR/aktion-$arg.aktuell" ]; then      # sie läuft schon: Maschinist hängt sich an
+        echo "auftrag=$(cat "$DIR/aktion-$arg.aktuell")"
+        echo "neu=0"
+        echo "[ende]"
+        exit 0
+    fi
+    id=$(date +%Y%m%d-%H%M%S)
+    : > "$DIR/aktion-$arg-$id.log"
+    rm -f "$DIR/aktion-$arg-$id.ende"
+    echo "$id" > "$DIR/aktion-$arg.aktuell"
+    systemctl reset-failed "$dienst.service" 2>/dev/null
+    if ! systemd-run --quiet --collect --unit="$dienst" --description="Maschinist: Aktion $arg" "$SELF" _aktion "$id" "$arg"; then
+        echo "maschinist-pflegen: Die Aktion liess sich nicht starten." >&2
+        exit 70
+    fi
+    echo "auftrag=$id"
+    echo "neu=1"
+    echo "[ende]"
+    ls -1t "$DIR"/aktion-"$arg"-*.log 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old" "${old%.log}.ende"; done
+    exit 0
+fi
+
+if [ "$verb" = _aktion ]; then
+    id=$2
+    name=$3
+    exec >> "$DIR/aktion-$name-$id.log" 2>&1 < /dev/null
+    # Ein Dienst von systemd kennt kein Heimverzeichnis; Update-Skripte erwarten meist das von root, wie an der Konsole.
+    [ -n "${HOME:-}" ] || HOME=/root
+    export HOME
+    # Der Befehl stammt aus der Liste dieses Servers, nie von Maschinist – hier noch einmal nachgelesen.
+    befehl=$(befehl_von "$name")
+    if [ -z "$befehl" ]; then
+        echo "Die Aktion $name ist nicht mehr freigegeben."
+        rc=67
+    else
+        ( cd / && umask 022 && exec timeout "$LANGE" sh -c "$befehl" )
+        rc=$?
+        [ "$rc" -ne 124 ] || echo "== Nach $((LANGE / 60)) Minuten abgebrochen."
+    fi
+    echo "$rc" > "$DIR/aktion-$name-$id.ende"
+    exit "$rc"
+fi
+
+if [ "$verb" = verlauf ]; then
+    id=$(cat "$DIR/aktion-$arg.aktuell" 2>/dev/null)
+    case "$id" in
+        ''|*[!0-9-]*)       # diese Aktion ist hier noch nie als Lauf gestartet worden
+            echo "auftrag="
+            echo "[ende]"
+            exit 0 ;;
+    esac
+    zeige_lauf "$id" "aktion-$arg" "maschinist-aktion-$arg" "$3"
+    exit 0
+fi
+
+if [ "$verb" = aktion ]; then
     aus=$(mktemp) || exit 73
     trap 'rm -f "$aus"' EXIT
     # Der Befehl stammt aus der Liste dieses Servers, nie von Maschinist. Er hat 110 Sekunden und bekommt keine Eingabe.
@@ -373,35 +476,17 @@ if [ "$verb" = stand ]; then
             echo "[ende]"
             exit 0 ;;
     esac
-    log="$DIR/lauf-$id.log"
-    size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
-    size=${size:-0}
-    echo "auftrag=$id"
-    if [ -r "$DIR/lauf-$id.ende" ]; then
-        echo "laeuft=0"
-        echo "rueckgabe=$(cat "$DIR/lauf-$id.ende")"
-    elif running; then
-        echo "laeuft=1"
-    else                    # weder fertig noch im Gang: etwa durch einen Neustart mittendrin
-        echo "laeuft=0"
-        echo "rueckgabe=abgebrochen"
-    fi
-    from=$arg
-    [ "$from" -le "$size" ] || from=$size
-    left=$((size - from))
-    [ "$left" -le "$STUECK" ] || left=$STUECK
-    echo "bis=$((from + left))"
-    echo "gesamt=$size"
-    echo "[ausgabe]"
-    if [ "$left" -gt 0 ]; then tail -c "+$((from + 1))" "$log" | head -c "$left"; fi
-    echo
-    echo "[ende]"
+    zeige_lauf "$id" lauf "$UNIT" "$arg"
     exit 0
 fi
 
 if [ "$verb" = neustart ]; then
     if running; then
         echo "maschinist-pflegen: Es läuft gerade ein Update – kein Neustart." >&2
+        exit 75
+    fi
+    if [ -n "$(systemctl list-units --no-legend --plain --state=active,activating 'maschinist-aktion-*.service' 2>/dev/null)" ]; then
+        echo "maschinist-pflegen: Es läuft gerade eine Aktion – kein Neustart." >&2
         exit 75
     fi
     if ! systemd-run --quiet --collect --unit=maschinist-neustart --on-active=3 systemctl reboot; then

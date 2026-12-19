@@ -71,6 +71,7 @@ Weitere Module folgen; Vorschläge stehen in Abschnitt 6.
 | 23 | Rechte bleiben **je Modul** (kein Zugriff, lesen, schreiben) und für Administratoren; feiner je Gruppe von Systemen wird nicht gebaut (Antwort auf Frage 9) | 2026-12-14 |
 | 24 | **Vorlagen** enthalten keine Befehle (Folge aus Entscheid 19): Sie beschreiben Dienst, Adresse und erwarteten Text einer Anwendung, mit Platzhaltern in geschweiften Klammern – `{adresse}` und `{system}` füllt Maschinist aus dem gewählten System, alle anderen sind Parameter der Vorlage und erscheinen beim Anwenden als Formular. Eine Anwendung aus einer Vorlage ist danach eine gewöhnliche Anwendung; spätere Änderungen an der Vorlage wirken nicht auf sie zurück. Was eingesetzt ist, wird geprüft wie eine Eingabe von Hand. Mitgelieferte Vorlagen liegen als Dateien bei und sind unveränderlich; anpassen heisst kopieren | 2026-12-14 |
 | 25 | Vom Abschluss (E14) wird **das Dashboard** gebaut – so hat es der Nutzer entschieden (2026-12-14). Die Schnittstelle für einen Agenten und Docker als zweiter Weg der Installation bleiben zurückgestellt; der Aufbau lässt beides weiterhin zu (Entscheid 2, R4) | 2026-12-14 |
+| 26 | **Updates von Anwendungen** laufen über ihre eigenen Aktionen – so hat es der Nutzer bestellt (2026-12-19), für Anwendungen, die ein eigenes Update-Skript mitbringen. Eine Aktion läuft auf dem Server als eigener Dienst (bis zwei Stunden, überlebt den Abbruch der Verbindung); eine Anwendung nennt, welche ihrer Aktionen sie aktualisiert und welche prüft, ob ein Update bereitsteht; ein Update-Plan nimmt die Anwendungen auf Wunsch nach dem Betriebssystem. Der Befehl bleibt Sache des Servers (Entscheid 20). Damit löst Maschinist zwei Dinge von selbst aus: die tägliche Prüfung und – im Plan, den der Nutzer anlegt – das Update. Entscheid 18 (kein Neustart, kein Reset von selbst) gilt unverändert | 2026-12-19 |
 
 Vorschläge, noch nicht bestätigt:
 
@@ -473,6 +474,21 @@ Eine Liste, die nicht root gehört oder die andere ändern können, zählt nicht
 - *Vorlagen* nehmen die Dateien (auch mit Platzhaltern) und die Namen der Aktionen auf; ihre Datei trägt dann die
   Fassung 2.
 
+**Gebaut (0.21.0; Entscheid 26).** Updates von Anwendungen:
+
+- *Aktion als eigener Lauf:* Kann der Server es (`maschinist-pflegen` 7, `maschinist-lesen` 10), startet jede Aktion dort
+  als Dienst von systemd. Sie darf bis zu zwei Stunden dauern und läuft zu Ende, auch wenn die Verbindung abbricht;
+  Maschinist verfolgt sie als Auftrag, die Ausgabe läuft im Browser mit. Dieselbe Aktion läuft nie zweimal zugleich;
+  solange eine läuft, startet der Server nicht neu. Mit älteren Programmen läuft sie wie bisher, höchstens 110 Sekunden.
+- *Rollen:* Eine Anwendung nennt die Aktion, die sie aktualisiert, und die, die prüft, ob ein Update bereitsteht.
+- *Prüfung:* einmal am Tag (nach einem Fehlschlag nach sechs Stunden) und auf Knopfdruck. Rückgabe 0 heisst «aktuell»,
+  10 «ein Update steht bereit», alles andere «Prüfung gescheitert». Das Ergebnis steht bei der Anwendung und in der
+  Übersicht; nach einem gelungenen Update prüft Maschinist gleich noch einmal.
+- *Im Update-Plan:* Mit dem Haken «Anwendungen aktualisieren» nimmt der Plan je Server nach Betriebssystem und Neustart
+  die Update-Aktionen seiner Anwendungen, der Reihe nach, und wartet bis zu fünf Minuten, bis Dienst und Adresse wieder
+  in Ordnung sind. Erst dann kommt der nächste Server; scheitert etwas, gilt die Regel des Plans (anhalten oder
+  weitermachen). Solange gilt der Server als in Wartung, danach wieder, wie es vorher stand.
+
 Nicht gebaut: einzelne Werte einer Datei als Formular, ein Prüfbefehl vor dem Neustart, verdeckte geheime Werte in der
 Anzeige (wer eine Datei ansehen darf, sieht sie ganz).
 
@@ -632,3 +648,4 @@ die Weboberfläche des BMC oder ein Zusatzgerät.
 | 21 | Synology am echten Gerät: gelesen an einer DS1823xs+ mit DSM 7 (2026-12-13) – alle Angaben kommen, auch Gesundheit und Lebensdauer der Platten; eine Runde dauert 0,4 Sekunden. Drei Abweichungen von der Annahme, behoben in 0.14.1: Unter einem Volume blendet Synology Ordner ein zweites Mal ein, die wie eigene Volumes aussahen (jetzt zählt nur das Volume selbst; Datenbank Schritt 11 entfernt die überzähligen Messwerte); die Tabelle der Speicherpools führt auch die Volumes (jetzt gekennzeichnet; ein ganz zugeteilter Pool steht bei 100 % und ist kein Mangel); mit Open vSwitch steht jede Netzwerkkarte doppelt da (jetzt jede Hardware-Adresse einmal). Offen: ein echter Mangel (beeinträchtigter Pool, ausgefallene Platte) ist nur nachgestellt geprüft; das Wecken über das Netz ist nicht ausprobiert; Erweiterungseinheiten gibt es an diesem Gerät keine | E9 |
 | 22 | Automatische Eingriffe: entschieden (Entscheid 18) – nur der Dienst-Neustart. Offen bleibt die Prüfung an echten Servern: ein wirklich fehlgeschlagener Dienst, der Neustart von selbst samt Meldung, die Obergrenze über einen Tag | E10 |
 | 23 | Anwendungen, zweiter Teil: gebaut (Entscheid 20). Am echten Server ist aus Teil 1 gelaufen: Zustand lesen, Protokoll lesen, neu starten, und dass «Neu laden» bei einem Dienst wegfällt, der es nicht kann. Ungeprüft an echten Servern: stoppen und starten, die Prüfung einer Adresse samt Zertifikat, eine Störung einer Anwendung bis zur Meldung – und aus Teil 2 alles: Freigaben lesen, eine Datei lesen und schreiben, der Rückweg nach einem gescheiterten Neustart, eine Aktion auslösen. Offen: einzelne Werte als Formular, Prüfbefehl vor dem Neustart | E11 |
+| 24 | Updates von Anwendungen (Entscheid 26) an echten Servern: nichts davon ist dort gelaufen. Im CI läuft an echtem Linux der eigene Lauf einer Aktion (starten, anhängen, Stand ab einer Stelle, Rückgabe, kein Neustart währenddessen). Ungeprüft sind die Hüllen um fremde Update-Skripte (Beispiele im README): Das Skript von mailcow kennt `--check` und `--force`; der Befehl `update` der Proxmox-Hilfsskripte lädt sein Skript bei jedem Aufruf aus dem Netz und kann bei einem grossen Versionssprung eine Konsole verlangen. Vorlagen kennen die Rollen der Aktionen noch nicht | E11 |

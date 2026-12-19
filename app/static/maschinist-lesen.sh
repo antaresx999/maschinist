@@ -26,6 +26,8 @@
 #   datei schreiben <Pfad> <Prüfsumme>   sie neu schreiben; der Inhalt kommt über die Standardeingabe (base64), und
 #                                  geschrieben wird nur, wenn die Datei noch die genannte Prüfsumme (SHA-256) hat
 #   aktion <Name>                  eine Aktion auslösen – den Befehl dazu legt der Server in /etc/maschinist/aktionen fest
+#   starten <Name>                 dieselbe Aktion als eigener Lauf auf dem Server, für alles, was länger dauert
+#   verlauf <Name> <Stelle>        Stand und Ausgabe des jüngsten Laufs dieser Aktion
 #   stand <Stelle>                 Stand und Ausgabe dieses Laufs
 #   neustart                       den Server neu starten
 # Diese reicht es unverändert an /usr/local/sbin/maschinist-pflegen weiter, das als root läuft und sie selbst noch
@@ -34,7 +36,7 @@
 # Die Ausgabe sind Abschnitte in eckigen Klammern mit Zeilen der Form name=wert.
 # Teil von Maschinist, freie Software unter der GPL-3.0.
 
-VERSION=9
+VERSION=10
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -126,8 +128,13 @@ case "$#:$verb:$arg" in
         case "$4" in *[!0-9a-f]*) deny ;; esac
         [ "${#4}" -eq 64 ] || deny
         pflegen=1 ;;
-    2:aktion:*)
+    2:aktion:*|2:starten:*)
         aktionsname "$arg" || deny
+        pflegen=1 ;;
+    3:verlauf:*)
+        aktionsname "$arg" || deny
+        case "$3" in ''|*[!0-9]*) deny ;; esac
+        [ "${#3}" -le 12 ] || deny
         pflegen=1 ;;
     *) deny ;;
 esac

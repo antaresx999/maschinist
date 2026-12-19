@@ -134,13 +134,29 @@ def _job(job, write):
         raise tasks.Failed(_t("upd.err_locked") if exc.cause == "locked" else str(exc))
     run = head.get("auftrag") or ""
     write(_t("upd.job_started", run=run) if head.get("neu") == "1" else _t("upd.job_joined", run=run))
+    code = follow(run, lambda offset: call(system_id, "stand", offset, timeout=60, lossless=True), write)
+    try:
+        hosts.poll(system_id, force=True)             # was jetzt noch aussteht und ob ein Neustart nötig ist
+    except Exception:                                 # der Lauf selbst ist fertig; das Nachlesen holt die nächste Abfrage nach
+        pass
+    if code != "0":
+        raise tasks.Failed(_t("upd.err_code", code=code))
+    with db.get() as conn:
+        entry = hosts.state(conn, system_id)
+    return _t("upd.done_reboot") if entry and entry["read"] and entry["data"]["os"]["reboot"] else _t("upd.done")
+
+
+def follow(run, ask, write):
+    """Verfolgt einen Lauf auf dem Server, bis er fertig ist, und gibt seine Rückgabe zurück (als Text; «abgebrochen»,
+    wenn er weder fertig ist noch läuft). ``ask(stelle)`` fragt nach Stand und Ausgabe ab dieser Stelle und gibt
+    (Angaben, Ausgabe) zurück; ``write`` schreibt ganze Zeilen ins Protokoll. Wirft ``tasks.Failed``."""
     offset, held, silent_since, began, code = 0, "", None, time.time(), None
     while code is None:
         time.sleep(POLL)
         if time.time() - began > LONGEST:
             raise tasks.Failed(_t("upd.err_long"))
         try:
-            head, output = call(system_id, "stand", offset, timeout=60, lossless=True)
+            head, output = ask(offset)
         except NotPossible:
             raise tasks.Failed(_t("upd.err_gone"))
         except ssh.SshError as exc:
@@ -163,12 +179,4 @@ def _job(job, write):
             code = head.get("rueckgabe") or "?"
     if held:
         write(ssh.whole(held))
-    try:
-        hosts.poll(system_id, force=True)             # was jetzt noch aussteht und ob ein Neustart nötig ist
-    except Exception:                                 # der Lauf selbst ist fertig; das Nachlesen holt die nächste Abfrage nach
-        pass
-    if code != "0":
-        raise tasks.Failed(_t("upd.err_code", code=code))
-    with db.get() as conn:
-        entry = hosts.state(conn, system_id)
-    return _t("upd.done_reboot") if entry and entry["read"] and entry["data"]["os"]["reboot"] else _t("upd.done")
+    return code

@@ -218,6 +218,10 @@ Antwortzeit, Gültigkeit des Zertifikats); stimmt etwas nicht, entsteht eine St�
   zurück.
 - **Eigene Aktionen:** Knöpfe für Befehle, die der Server festlegt – etwa «Zwischenspeicher leeren». Maschinist nennt
   dem Server nur den Namen der Aktion.
+- **Updates der Anwendung:** Eine Aktion läuft auf dem Server als eigener Dienst, bis zu zwei Stunden, und ihre Ausgabe
+  läuft im Browser mit. Eine Anwendung nennt die Aktion, die sie aktualisiert, und die, die prüft, ob ein Update
+  bereitsteht (Rückgabe 0: aktuell, 10: Update steht bereit); Maschinist prüft einmal am Tag. Ein Update-Plan nimmt
+  die Anwendungen auf Wunsch nach dem Betriebssystem und wartet, bis Dienst und Adresse wieder antworten.
 - **Auch hier bestimmt der Server:** Dateien stehen in `/etc/maschinist/dateien` (je Zeile ein ganzer Pfad), Aktionen
   in `/etc/maschinist/aktionen` (je Zeile ein Name und der Befehl dazu). Beide Listen gehören root; was nicht darin
   steht, liest, schreibt und startet das Programm auf dem Server nicht.
@@ -226,6 +230,35 @@ Antwortzeit, Gültigkeit des Zertifikats); stimmt etwas nicht, entsteht eine St�
   aus einer eingerichteten Anwendung speichern und als Datei (JSON) aus- und einlesen; einige allgemeine liegen bei
   (systemd-Dienst, Webdienst mit Prüfadresse, nginx, Apache, PostgreSQL, MariaDB, Docker). Eine Vorlage nennt auch
   Dateien und die Namen von Aktionen; Befehle enthält sie nicht.
+
+### Beispiel: eine Anwendung mit eigenem Update-Skript
+
+Der Befehl einer Aktion steht auf dem Server, am besten als kleines eigenes Skript, das root gehört. Zwei Beispiele –
+vor dem ersten Lauf nach Zeitplan einmal von Hand auslösen und die Ausgabe ansehen:
+
+**mailcow** (in Docker, Verzeichnis `/opt/mailcow-dockerized`):
+
+```sh
+#!/bin/sh
+# /usr/local/sbin/mailcow-update – ohne --force fragt das Skript nach und tut ohne Konsole nichts
+cd /opt/mailcow-dockerized || exit 1
+exec ./update.sh --force
+```
+
+```sh
+#!/bin/sh
+# /usr/local/sbin/mailcow-update-pruefen – update.sh --check: 0 = Update steht bereit, 3 = aktuell
+cd /opt/mailcow-dockerized || exit 1
+./update.sh --check
+case $? in 0) exit 10 ;; 3) exit 0 ;; *) exit 1 ;; esac
+```
+
+In `/etc/maschinist/aktionen` stehen dann die Zeilen `mailcow-update /usr/local/sbin/mailcow-update` und
+`mailcow-pruefen /usr/local/sbin/mailcow-update-pruefen`.
+
+**Ein Dienst mit einem Update-Befehl** (etwa ein Container der Proxmox-Hilfsskripte, in dem root `update` eingibt):
+die Zeile `app-update /usr/bin/update`. Solche Skripte werden bei jedem Aufruf aus dem Netz geladen und können bei
+einem grossen Versionssprung eine Konsole verlangen – dann brechen sie ohne Konsole ab, und der Sprung bleibt Handarbeit.
 
 ## Störungen und Meldungen
 

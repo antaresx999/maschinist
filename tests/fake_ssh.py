@@ -30,7 +30,9 @@ Wie das echte ssh prüft es, dass die Schlüsseldatei nur dem Aufrufer gehört u
   FAKE_SSH_APPFAIL=1   der Dienst der Anwendung kommt beim Starten nicht hoch
   FAKE_SSH_NORELOAD=1  der Dienst der Anwendung kann seine Einstellungen nicht neu laden
   FAKE_SSH_LESEN=<n>   auf dem Server liegt noch diese ältere Fassung von «maschinist-lesen»: 8 kennt weder Freigaben
-                       noch Dateien und Aktionen
+                       noch Dateien und Aktionen, 9 startet keine Aktion als eigenen Lauf
+  FAKE_SSH_UPDATE=1    für die Anwendung steht ein Update bereit, bis ihre Aktion «app-update» gelaufen ist
+  FAKE_SSH_CHECKFAIL=1 die Prüfung auf ein Update scheitert
   FAKE_SSH_NOFILES=1   der Server hat keine Datei und keine Aktion freigegeben (sonst: siehe FILES und ACTIONS)
   FAKE_SSH_UNSAFE=1    die Listen der Freigaben gehören nicht root – sie zählen nicht
   FAKE_SSH_ELSEWHERE=1 jemand hat die Datei auf dem Server geändert, seit Maschinist sie gelesen hat
@@ -54,7 +56,7 @@ def _key(seed):
 HOST_KEY, NEW_KEY = _key(1), _key(2)        # erfundene Schlüssel des Servers: der bisherige und der nach dem Neuaufsetzen
 ALIAS = "maschinist-ziel"
 
-READ = """maschinist-lesen 9 lesen
+READ = """maschinist-lesen 10 lesen
 [os]
 name=Debian GNU/Linux 13 (trixie)
 id=debian
@@ -86,7 +88,7 @@ tank|zpool|3865470566|2319282340|1546188226|tank
 {failed}[ende]
 """
 
-UPDATES = """maschinist-lesen 9 updates
+UPDATES = """maschinist-lesen 10 updates
 [updates]
 manager=apt
 lists=1797000000
@@ -110,7 +112,10 @@ APP_CONF = "/etc/muster-app/muster.conf"
 FILES = {APP_CONF: "# Muster-Anwendung – Größe geprüft\nport = 8080\npasswort = erfunden-und-geheim\n".encode("utf-8"),
          "/etc/muster-app/bild.bin": b"\x89PNG\x00\x01\x02",
          "/etc/muster-app/fehlt.conf": None}
-ACTIONS = {"cache-leeren": "/usr/local/bin/muster-app cache --leeren=alles", "kaputt": "/bin/false", "lange-sache": "sleep 600"}
+ACTIONS = {"cache-leeren": "/usr/local/bin/muster-app cache --leeren=alles", "kaputt": "/bin/false", "lange-sache": "sleep 600",
+           "app-update": "/usr/local/sbin/muster-app-update", "app-pruefen": "/usr/local/sbin/muster-app-update --pruefen"}
+# Was eine Aktion ausgibt, wenn sie als eigener Lauf läuft – in kleinen Stücken wie die Ausgabe eines Updates
+ACTION_LOG = "== {name}\nSchritt 1 von 3 – Größe geprüft\nSchritt 2 von 3\n[ende]\nSchritt 3 von 3\nfertig\n"
 
 
 # Die Ausgabe eines Update-Laufs, wie apt sie schreibt – erfunden. Der nachgestellte Server gibt sie in kleinen Stücken
@@ -218,14 +223,14 @@ def main():
         fail("{}@{}: Permission denied (publickey).".format(options.get("-l"), address))
     if os.environ.get("FAKE_SSH_NOSCRIPT"):
         fail("sh: 1: {}: not found".format(verb), 127)
-    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 6)        # die Fassung von «maschinist-pflegen» auf dem Server
-    script = int(os.environ.get("FAKE_SSH_LESEN") or 9)        # die Fassung von «maschinist-lesen»
-    if script != 9:
+    root = int(os.environ.get("FAKE_SSH_PFLEGEN") or 7)        # die Fassung von «maschinist-pflegen» auf dem Server
+    script = int(os.environ.get("FAKE_SSH_LESEN") or 10)       # die Fassung von «maschinist-lesen»
+    if script != 10:
         real_write = sys.stdout.write
-        sys.stdout.write = lambda text: real_write(text.replace("maschinist-lesen 9 ", "maschinist-lesen {} ".format(script), 1))
+        sys.stdout.write = lambda text: real_write(text.replace("maschinist-lesen 10 ", "maschinist-lesen {} ".format(script), 1))
     allowed = {"lesen": None, "updates": None, "listen": None, "neustart": None, "einspielen": ("alles", "sicherheit", "voll", "aufraeumen"),
                "stand": "zahl", "sperren": "paket", "entsperren": "paket", "dienst": "dienst", "dienste": "dienste", "app": "app",
-               "protokoll": "protokoll", "freigaben": None, "datei": "datei", "aktion": "aktion"}
+               "protokoll": "protokoll", "freigaben": None, "datei": "datei", "aktion": "aktion", "starten": "aktion", "verlauf": "verlauf"}
     path = r"(?:/(?![.]{1,2}(?:[/ ]|$))[A-Za-z0-9._@+,-]+)+"
     unit = r"[A-Za-z0-9][A-Za-z0-9@_.:-]{0,191}\.service"
     want = allowed.get(verb, False)
@@ -237,7 +242,8 @@ def main():
             or (want == "protokoll" and not re.fullmatch(unit + r"( [0-9]{1,4})?", arg)) \
             or (want == "datei" and not re.fullmatch("lesen " + path + "|schreiben " + path + " [0-9a-f]{64}", arg)) \
             or (want == "aktion" and not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", arg)) \
-            or (script < 9 and verb in ("freigaben", "datei", "aktion")) \
+            or (want == "verlauf" and not re.fullmatch(r"[a-z][a-z0-9_-]{0,31} [0-9]{1,12}", arg)) \
+            or (script < 9 and verb in ("freigaben", "datei", "aktion")) or (script < 10 and verb in ("starten", "verlauf")) \
             or (os.environ.get("FAKE_SSH_OLD") and verb in ("dienste", "app", "protokoll", "freigaben", "datei", "aktion")):
         fail("maschinist-lesen: Dieser Auftrag ist nicht erlaubt.", 64)
     # was der nachgestellte Server sich merkt: seinen Update-Lauf und ob er seither neu gestartet wurde
@@ -263,7 +269,7 @@ def main():
     released = [] if os.environ.get("FAKE_SSH_UNLISTED") else [APP_UNIT]
     stopped = state.get("stopped", [])
     if verb == "dienste":
-        out = ["maschinist-lesen 9 dienste"]
+        out = ["maschinist-lesen 10 dienste"]
         for name in arg.split(" "):
             out.append("[dienst {}]".format(name))
             out.append("frei={}".format(1 if name in released else 0))
@@ -285,22 +291,60 @@ def main():
     content = {} if nothing else dict(FILES, **written)
     if verb == "freigaben":
         flag = "unsicher" if os.environ.get("FAKE_SSH_UNSAFE") else "fehlt" if nothing else "ok"
-        out = ["maschinist-lesen 9 freigaben", "[listen]", "dateien=" + flag, "aktionen=" + flag, "[dateien]"] + sorted(content)
+        out = ["maschinist-lesen 10 freigaben", "[listen]", "dateien=" + flag, "aktionen=" + flag, "[dateien]"] + sorted(content)
         out += ["[aktionen]"] + ([] if nothing else ["{}={}".format(name, command) for name, command in ACTIONS.items()])
         sys.stdout.write("\n".join(out) + "\n[ende]\n")
         return
-    if verb in ("datei", "aktion"):
+    if verb in ("datei", "aktion", "starten", "verlauf"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        if root < 6:
+        if root < 6 or (root < 7 and verb in ("starten", "verlauf")):
             fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
-        head = "maschinist-lesen 9 {}\n".format(verb)
-    if verb == "aktion":
+        head = "maschinist-lesen 10 {}\n".format(verb)
+    if verb in ("aktion", "starten"):
         if nothing or arg not in ACTIONS:
             fail("maschinist-pflegen: Die Aktion {} ist auf diesem Server nicht freigegeben (steht nicht in /etc/maschinist/aktionen).".format(arg), 67)
+    updated = "app-update" in state.get("ran", [])
+    if verb == "aktion":
         remember(ran=state.get("ran", []) + [arg])
-        code, said = {"cache-leeren": (0, "3 Einträge entfernt – Größe geprüft\n[ende]\nfertig"), "kaputt": (1, ""), "lange-sache": (124, "Terminated")}[arg]
+        if arg == "app-pruefen":
+            code, said = (3, "fatal: unable to access the repository") if os.environ.get("FAKE_SSH_CHECKFAIL") else \
+                (10, "Fassung 2.1 steht bereit") if os.environ.get("FAKE_SSH_UPDATE") and not updated else (0, "Fassung 2.0 ist aktuell")
+        else:
+            code, said = {"cache-leeren": (0, "3 Einträge entfernt – Größe geprüft\n[ende]\nfertig"), "kaputt": (1, ""), "lange-sache": (124, "Terminated"),
+                          "app-update": (0, "aktualisiert")}[arg]
         sys.stdout.write(head + "rueckgabe={}\n[ausgabe]\n{}\n[ende]\n".format(code, said))
+        return
+    # eine Aktion als eigener Lauf: Je Aktion merkt sich der Server den jüngsten; die Ausgabe kommt in Stücken
+    runs = dict(state.get("action_runs", {}))
+    if verb == "starten":
+        mine = runs.get(arg)
+        if mine and not mine.get("done"):
+            sys.stdout.write(head + "auftrag={}\nneu=0\n[ende]\n".format(mine["id"]))
+            return
+        number = len(state.get("ran", [])) + 1
+        runs[arg] = {"id": "20261219-{:06d}".format(number), "asked": 0, "done": False}
+        remember(action_runs=runs, ran=state.get("ran", []) + [arg])
+        sys.stdout.write(head + "auftrag={}\nneu=1\n[ende]\n".format(runs[arg]["id"]))
+        return
+    if verb == "verlauf":
+        name, offset = arg.split(" ")
+        mine = runs.get(name)
+        if not mine:
+            sys.stdout.write(head + "auftrag=\n[ende]\n")
+            return
+        mine["asked"] += 1
+        text = ACTION_LOG.format(name=name).encode("utf-8")
+        shown = min(len(text), mine["asked"] * 41)
+        mine["done"] = shown >= len(text)
+        remember(action_runs=runs)
+        start = min(int(offset), shown)
+        lines = ["auftrag=" + mine["id"], "laeuft={}".format(0 if mine["done"] else 1)]
+        if mine["done"]:
+            lines.append("rueckgabe={}".format({"kaputt": 1, "lange-sache": 124}.get(name, 0)))
+        lines += ["bis={}".format(shown), "gesamt={}".format(shown)]
+        sys.stdout.flush()
+        sys.stdout.buffer.write((head + "\n".join(lines) + "\n[ausgabe]\n").encode("utf-8") + text[start:shown] + b"\n[ende]\n")
         return
     if verb == "datei":
         words = arg.split(" ")
@@ -325,7 +369,7 @@ def main():
     if verb in ("listen", "neustart", "einspielen", "stand", "sperren", "entsperren", "dienst", "app", "protokoll"):
         if locked:
             fail("maschinist-lesen: Das Einspielen ist auf diesem Server nicht freigegeben.", 65)
-        head = "maschinist-lesen 9 {}\n".format(verb)
+        head = "maschinist-lesen 10 {}\n".format(verb)
         if (verb == "einspielen" and arg == "voll" and root < 2) or (root < 3 and (arg == "aufraeumen" or verb in ("sperren", "entsperren"))):
             fail("maschinist-pflegen: Dieser Auftrag ist nicht erlaubt.", 64)
         if verb in ("app", "protokoll"):
@@ -432,7 +476,7 @@ def main():
                            failed="muster-dienst.service\n" if bad and "muster-dienst.service" not in state.get("restarted", []) else "", reboot=1 if bad or (done and not rebooted) else 0,
                            uptime=60 if rebooted else 1040220, pflegen=0 if locked else root)
     if os.environ.get("FAKE_SSH_OLD"):
-        text = text.replace("maschinist-lesen 9 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
+        text = text.replace("maschinist-lesen 10 ", "maschinist-lesen 1 ").replace("tank|zpool|3865470566|2319282340|1546188226|tank\n", "")
         text = text.replace("pflegen={}\n".format(root), "").replace("[kept]\n", "").replace("[held]\n", "").replace("[unused]\n", "")
     if os.environ.get("FAKE_SSH_CUT"):
         text = text[:len(text) // 2]

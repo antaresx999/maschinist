@@ -246,6 +246,7 @@ def test_rueckweg(admin, clean, remote, calls):      # noqa: F811
 
 
 def test_aktionen(admin, clean, remote, calls, monkeypatch):      # noqa: F811
+    monkeypatch.setenv("FAKE_SSH_PFLEGEN", "6")         # ohne eigenen Lauf: Die Aktion läuft sofort (tests/test_laeufe.py prüft den Lauf)
     sid = server(admin)
     app_id = app_with(admin, sid, actions="cache-leeren | Zwischenspeicher leeren\nkaputt | Geht schief\nlange-sache\nnicht-da | Gibt es nicht")
     url = lambda name: "{}/{}/aktion/{}".format(URL, app_id, action_id(app_id, name))      # noqa: E731

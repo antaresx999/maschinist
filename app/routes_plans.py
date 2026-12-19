@@ -19,7 +19,7 @@ def _when(moment):
 def _blank(group=None, servers=()):
     """Ein leerer Plan fürs Formular; mit ``group`` sind die Server dieser Gruppe schon der Reihe nach eingetragen."""
     chosen = [s["id"] for s in servers if group and s["group_id"] == group]
-    return {"name": "", "mode": "alles", "pos": {sid: n for n, sid in enumerate(chosen, 1)}, "reboot": False, "keep_going": False,
+    return {"name": "", "mode": "alles", "pos": {sid: n for n, sid in enumerate(chosen, 1)}, "reboot": False, "keep_going": False, "apps": False,
             "notify": "fehler", "scheduled": False, "days": [], "start_at": "", "window_min": 120}
 
 
@@ -30,7 +30,7 @@ def _values(entry):
 def _typed(form, servers):
     """Was im Formular stand – damit nach einer Fehlermeldung nichts verloren ist."""
     return {"name": form.get("name", ""), "mode": form.get("mode", "alles"),
-            "pos": {s["id"]: form.get("pos_{}".format(s["id"]), "") for s in servers}, "reboot": form.get("reboot") == "1",
+            "pos": {s["id"]: form.get("pos_{}".format(s["id"]), "") for s in servers}, "reboot": form.get("reboot") == "1", "apps": form.get("apps") == "1",
             "keep_going": form.get("keep_going") == "1", "notify": form.get("notify", "fehler"), "scheduled": form.get("scheduled") == "1",
             "days": [d for d in range(7) if form.get("day_{}".format(d)) == "1"], "start_at": form.get("start_at", ""),
             "window_min": form.get("window_min", "")}

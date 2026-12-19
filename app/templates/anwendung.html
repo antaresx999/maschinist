@@ -101,11 +101,31 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
     <table class="plain">
       {% for a in actions %}
       <tr>
-        <td><b>{{ a.label }}</b><br><span class="sub mono wrap">{{ rel.actions[a.name] if a.name in rel.actions else a.name }}</span></td>
+        <td><b>{{ a.label }}</b>{% if a.name == entry.update_action %} <span class="tag grey">{{ t('app.role_update') }}</span>{% elif a.name == entry.check_action %} <span class="tag grey">{{ t('app.role_check') }}</span>{% endif %}<br><span class="sub mono wrap">{{ rel.actions[a.name] if a.name in rel.actions else a.name }}</span></td>
         <td class="row-actions">{% if can_files and a.name in rel.actions %}<a class="btn sm" href="/anwendungen/{{ entry.id }}/aktion/{{ a.id }}">{{ t('app.custom_run') }}</a>{% elif can_files %}<span class="tag level-warning">{{ t('app.not_released_short') }}</span>{% else %}<span class="tag grey">–</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </table>
+    {% if entry.check_action %}
+    <div class="kv">
+      <span>{{ t('app.update_state') }}</span>
+      <b>{% if entry.update_available == 1 %}<span class="tag level-warning">{{ t('app.update_yes') }}</span>{% elif entry.update_available == 0 %}{{ t('app.update_no') }}{% elif entry.update_checked_at %}<span class="neg">{{ t('app.update_failed') }}</span>{% else %}–{% endif %}</b>
+      {% if entry.update_checked_at %}<span>{{ t('watch.checked') }}</span><b>{{ entry.update_checked_at|dt }}</b>{% endif %}
+    </div>
+    {% if entry.update_detail %}<p class="sub mono wrap">{{ entry.update_detail }}</p>{% endif %}
+    {% if can_files and entry.check_action in rel.actions %}
+    <form class="actions left" method="post" action="/anwendungen/{{ entry.id }}/update-pruefen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ t('app.update_check_now') }}</button></form>
+    {% endif %}
+    {% endif %}
+    {% if runs %}
+    <p class="hint">{{ t('app.runs') }}</p>
+    <table class="plain">
+      {% for r in runs %}
+      <tr><td><a href="/anwendungen/{{ entry.id }}/lauf/{{ r.id }}">{{ r.created_at|dt }}</a> <span class="sub">{{ r.title }}</span></td>
+        <td class="row-actions"><span class="tag {{ 'state-new' if r.state == 'done' else 'state-error' if r.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ r.state) }}</span></td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
   </div>
   {% endif %}
 </div>
@@ -113,6 +133,7 @@ chown root:root /etc/maschinist/dienste && chmod 644 /etc/maschinist/dienste</pr
 {% elif not can_update %}<p class="hint">{{ t('app.cause_locked') }} {{ t('app.locked_hint') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>
 {% elif not can_files %}<p class="hint">{{ t('app.files_old') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>
 {% else %}
+{% if actions and not can_long %}<p class="hint">{{ t('app.long_old') }} <a href="/admin/systeme/{{ entry.system_id }}#zugang-ssh">{{ t('nav.systems') }}</a></p>{% endif %}
 {% if rel.error %}<p class="notice warn">{{ t('app.releases_unread') }} {{ rel.error }}</p>{% endif %}
 {% if rel.lists.dateien == 'unsicher' or rel.lists.aktionen == 'unsicher' %}<p class="notice warn">{{ t('app.list_unsafe') }}</p>{% endif %}
 {% if rel.checked_at and (missing_files or missing_actions) %}

@@ -18,7 +18,7 @@
   {% for p in plans %}
   <tr>
     <td>{% if can_write %}<a href="/systeme/plaene/{{ p.id }}"><b>{{ p.name }}</b></a>{% else %}<b>{{ p.name }}</b>{% endif %}</td>
-    <td class="hide-sm">{{ t('upd.mode_' ~ p.mode) }}{% if p.reboot %} <span class="tag grey">{{ t('plan.with_reboot') }}</span>{% endif %}</td>
+    <td class="hide-sm">{{ t('upd.mode_' ~ p.mode) }}{% if p.reboot %} <span class="tag grey">{{ t('plan.with_reboot') }}</span>{% endif %}{% if p.apps %} <span class="tag grey">{{ t('plan.with_apps') }}</span>{% endif %}</td>
     <td>{{ p.system_names|join(' → ') or '–' }}</td>
     <td>{% if p.next %}{{ t('plan.next', when=p.next) }}{% else %}<span class="sub">{{ t('plan.no_schedule') }}</span>{% endif %}</td>
     <td>{% if p.last %}<a href="/systeme/plaene/lauf/{{ p.last.id }}">{{ p.last.created_at|dt }}</a> <span class="tag {{ 'state-new' if p.last.state == 'done' else 'state-error' if p.last.state in ('failed', 'interrupted') else '' }}">{{ t('job.state_' ~ p.last.state) }}</span>{% else %}–{% endif %}</td>

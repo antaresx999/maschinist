@@ -30,6 +30,11 @@
 {{ v.actions or '' }}</textarea></label>
   </div>
   <p class="hint">{{ t('app.extras_hint') }}</p>
+  <div class="row">
+    <label>{{ t('app.update_action') }}<input class="mono" name="update_action" maxlength="32" value="{{ v.update_action or '' }}" placeholder="update" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label>{{ t('app.check_action') }}<input class="mono" name="check_action" maxlength="32" value="{{ v.check_action or '' }}" placeholder="update-pruefen" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  </div>
+  <p class="hint">{{ t('app.roles_hint') }}</p>
   <div class="actions">
     <a class="btn" href="/anwendungen{{ '/' ~ edit.id if edit }}">{{ t('users.cancel') }}</a>
     <button class="btn primary">{{ t('account.save') }}</button>

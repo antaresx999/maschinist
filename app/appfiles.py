@@ -13,14 +13,18 @@ import base64
 import binascii
 import difflib
 import hashlib
+import json
 
-from . import apps, db, ssh, vault
+from . import apps, audit, config, db, hosts, i18n, ssh, tasks, updates, vault
 
 PURPOSE = "app:file"
 SIZE_MAX = 262144               # grösser ist keine Konfigurationsdatei – so hält es auch das Programm auf dem Server
 KEEP = 30                       # so viele Fassungen je Datei bleiben
 ACTION_WAIT = 130               # Sekunden für eine Aktion; der Server bricht sie nach 110 ab
 ORIGINS = ("found", "written", "restored")
+KIND = "app_action"             # der Auftrag, der eine Aktion als eigenen Lauf auf dem Server verfolgt
+AVAILABLE = 10                  # mit dieser Rückgabe sagt die Prüf-Aktion: Ein Update steht bereit (0: aktuell)
+CHECK_EVERY, CHECK_RETRY = 24, 6        # Stunden bis zur nächsten Prüfung – und bis zum nächsten Versuch, wenn sie scheiterte
 
 
 def sha256(raw):
@@ -143,3 +147,131 @@ def run_action(entry, name):
     head, output = apps._reply(apps._ssh(entry["system_id"], "aktion", name, timeout=ACTION_WAIT), "aktion")
     code = head.get("rueckgabe", "")
     return (int(code) if code.lstrip("-").isdigit() else -1), output.rstrip("\n")
+
+
+# --------------------------------------------------------------------------- #
+# Aktionen als eigener Lauf – für alles, was länger dauert, etwa das Update einer Anwendung
+# --------------------------------------------------------------------------- #
+
+def _t(key, **kw):
+    return i18n.translate(config.DEFAULT_LANG, key, **kw)
+
+
+def _runs(conn, app_id, states=None, limit=200):
+    rows = db.all_(conn, "SELECT id, title, state, created_at, started_at, finished_at, username, result, params FROM jobs WHERE kind=? "
+                         "ORDER BY id DESC LIMIT ?", (KIND, limit))
+    found = []
+    for row in rows:
+        params = json.loads(row.pop("params") or "{}")
+        if params.get("app_id") == app_id and (not states or row["state"] in states):
+            row["name"] = params.get("name", "")
+            found.append(row)
+    return found
+
+
+def recent(conn, app_id, limit=5):
+    """Die jüngsten Läufe von Aktionen dieser Anwendung."""
+    return _runs(conn, app_id)[:limit]
+
+
+def start_run(conn, user, entry, row):
+    """Stellt den Lauf einer Aktion in die Warteschlange und gibt die Nummer des Auftrags zurück. Läuft dieselbe Aktion
+    dieser Anwendung schon, ist es dessen Nummer."""
+    busy = [r for r in _runs(conn, entry["id"], ("queued", "running")) if r["name"] == row["name"]]
+    return busy[0]["id"] if busy else tasks.submit(conn, KIND, title=row["label"], user=user, system_id=entry["system_id"],
+                                                   params={"app_id": entry["id"], "name": row["name"], "label": row["label"]})
+
+
+@tasks.handler(KIND)
+def _job(job, write):
+    """Startet die Aktion auf dem Server als eigenen Lauf und verfolgt ihn, bis er fertig ist."""
+    params = job["params"]
+    name, label = params.get("name") or "", params.get("label") or ""
+    with db.get() as conn:
+        entry = apps.get(conn, params.get("app_id") or 0)
+    if not entry or not ssh.ACTION.fullmatch(name):
+        raise tasks.Failed(_t("upd.err_gone"))
+    system_id = entry["system_id"]
+    who = {"id": job["user_id"], "username": job["username"]} if job["user_id"] else (job["username"] or None)
+
+    def note(text, ok):
+        with db.get() as conn:
+            audit.record(conn, "app_custom", who=who, system={"id": system_id, "name": entry["system_name"]}, ok=ok,
+                         detail="{} – {} ({}): {}".format(entry["name"], label, name, text))
+
+    try:
+        try:
+            head, _ = updates.call(system_id, "starten", name)
+        except updates.NotPossible:
+            raise tasks.Failed(_t("app.cause_noaccess"))
+        except ssh.SshError as exc:
+            known = {"unlisted": "app.cause_unlisted_action", "locked": "app.cause_locked"}.get(exc.cause)
+            raise tasks.Failed(_t(known) if known else str(exc))
+        run = head.get("auftrag") or ""
+        write(_t("upd.job_started", run=run) if head.get("neu") == "1" else _t("upd.job_joined", run=run))
+        code = updates.follow(run, lambda offset: updates.call(system_id, "verlauf", "{} {}".format(name, offset), timeout=60, lossless=True), write)
+    except tasks.Failed as exc:
+        note(str(exc), False)
+        raise
+    note("Rückgabe {}".format(code), code == "0")
+    try:                                # wie es der Anwendung jetzt geht – und ob noch ein Update aussteht
+        apps.poll_system(system_id)
+        if code == "0" and entry["update_action"] == name and entry["check_action"]:
+            check_update(entry["id"])
+    except Exception:                   # der Lauf selbst ist fertig; das Nachlesen holt die nächste Runde nach
+        pass
+    if code != "0":
+        raise tasks.Failed(_t("app.run_code", code=code))
+    return _t("app.run_done")
+
+
+# --------------------------------------------------------------------------- #
+# Steht ein Update der Anwendung bereit?
+# --------------------------------------------------------------------------- #
+
+def check_update(app_id, who=None):
+    """Löst die Prüf-Aktion der Anwendung aus und hält fest, was sie sagt: Rückgabe 0 heisst «aktuell», 10 heisst «ein
+    Update steht bereit»; alles andere gilt als gescheiterte Prüfung. Gibt True, False oder None (gescheitert) zurück."""
+    with db.get() as conn:
+        entry = apps.get(conn, app_id)
+    if not entry or not entry["check_action"]:
+        return None
+    name, available, detail = entry["check_action"], None, ""
+    try:
+        code, output = run_action(entry, name)
+        last = (output.strip().splitlines() or [""])[-1][:300]
+        if code in (0, AVAILABLE):
+            available, detail = code == AVAILABLE, last
+        else:
+            detail = "Rückgabe {}{}".format(code, ": " + last if last else "")
+    except ssh.SshError as exc:
+        detail = "{}{}".format("[{}] ".format(exc.cause) if exc.cause else "", exc)[:300]
+    with db.get() as conn:
+        if conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
+            conn.execute("INSERT INTO app_updates (app_id, available, detail) VALUES (?,?,?) ON CONFLICT(app_id) DO UPDATE SET "
+                         "checked_at=datetime('now'), available=excluded.available, detail=excluded.detail",
+                         (app_id, None if available is None else int(available), detail))
+            audit.record(conn, "app_custom", who=who, system={"id": entry["system_id"], "name": entry["system_name"]}, ok=available is not None,
+                         detail="{} – {}: {}".format(entry["name"], name, detail or ("Update" if available else "aktuell")))
+    return available
+
+
+def check_due():
+    """Prüft die Anwendungen, deren letzte Prüfung einen Tag her ist (eine gescheiterte: sechs Stunden) – aber nur dort,
+    wo der Server die Aktion freigegeben hat; sonst schriebe Maschinist jede Runde eine Ablehnung ins Protokoll."""
+    with db.get() as conn:
+        rows = db.all_(conn, "SELECT a.id, a.system_id, a.check_action FROM apps a LEFT JOIN app_updates u ON u.app_id=a.id "
+                             "WHERE a.check_action<>'' AND (u.checked_at IS NULL OR u.checked_at < datetime('now', ?) OR "
+                             "(u.available IS NULL AND u.checked_at < datetime('now', ?))) ORDER BY a.id",
+                       ("-{} hours".format(CHECK_EVERY), "-{} hours".format(CHECK_RETRY)))
+        due = []
+        for row in rows:
+            host = hosts.state(conn, row["system_id"])
+            if host and host["can_files"] and row["check_action"] in apps.releases(conn, row["system_id"])["actions"]:
+                due.append(row["id"])
+    for app_id in due:
+        tasks.spawn(check_update, app_id)
+    return due
+
+
+tasks.every(3600, "anwendungs-updates")(check_due)
